@@ -1,0 +1,5 @@
+/Redline-Review.html
+/node_modules/
+*.pdf
+*.csv
+__pycache__/
