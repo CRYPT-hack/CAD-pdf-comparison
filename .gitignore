@@ -3,3 +3,9 @@
 *.pdf
 *.csv
 __pycache__/
+*.sqlite3*
+*.deb
+/Redline-Desktop/
+*.xlsx
+*-review.json
+review-counts.json

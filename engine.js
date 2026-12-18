@@ -374,7 +374,26 @@ function validatedEntries(data, key, count) {
       !["Confirmed", "Needs check", "Unreviewed", "Noise"].includes(e.decision)
     )
       throw Error("Invalid review record. No changes were applied.");
-    return { ref: e.ref, note: e.note, decision: e.decision };
+    const impact = e.impact === undefined ? "Pending" : e.impact;
+    const estimateLine = e.estimateLine === undefined ? "" : e.estimateLine;
+    if (
+      ![
+        "Pending",
+        "Priced",
+        "No cost impact",
+        "Awaiting clarification",
+      ].includes(impact) ||
+      typeof estimateLine !== "string" ||
+      estimateLine.length > 120
+    )
+      throw Error("Invalid estimate record. No changes were applied.");
+    return {
+      ref: e.ref,
+      note: e.note,
+      decision: e.decision,
+      impact,
+      estimateLine,
+    };
   });
 }
 if (typeof module !== "undefined")

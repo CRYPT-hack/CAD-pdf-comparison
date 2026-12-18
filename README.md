@@ -2,6 +2,16 @@
 
 Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
+## Desktop project library
+
+The [Linux desktop pilot](desktop/README.md) saves encrypted snapshots of both drawing PDFs, review decisions and estimate references. Each snapshot can be reopened from the local library after unlocking. It is a single-user prototype. Test with sample data first. The browser build remains available.
+
+### Did each confirmed change reach the quote?
+
+Choose **Confirmed**, then **Priced** and write the estimate line, or **No cost impact** and record why. **Next pricing gap** finds confirmed regions missing that decision or reference. **Next unresolved** visits unreviewed regions and those marked **Needs check**. These are separate queues. A reference records what the reviewer entered. The tool cannot verify a spreadsheet or certify the estimate.
+
+**Review counts** previews the exact numeric JSON before export, including skipped rows, open decisions, missing issue IDs and pricing gaps. No text from the project is included. **Review CSV** includes per-region pricing details for confirmed changes and requires confidential handling. **Issue CSV** combines related regions and leaves out pricing fields. [Research and pilot design](RESEARCH.md) explain the choice of workflow.
+
 ## Try the offline build
 
 Run `python3 build.py` in this directory with Python 3.10 or newer and an internet connection. The builder downloads jsPDF 4.2.1, PDF.js 6.5.438 and ExcelJS 4.4.0 from npm, verifies the pinned SHA-512 digests and embeds their scripts and license texts. To build offline, supply `--cache DIRECTORY` containing the archives named `jspdf.tgz`, `pdfjs-dist.tgz` and `exceljs.tgz`.
@@ -31,7 +41,7 @@ This reads whole runs of selectable text. Split labels, clipped words, rotations
 
 ## Resume a review
 
-**Save notes** downloads a local JSON file with notes, references, decisions, settings and page pairs. Save it before changing PDFs or closing the tab. Nothing is autosaved. Keep it private along with the original PDFs. The JSON contains no PDF bytes.
+In the browser, **Save notes** downloads a local JSON file with notes, estimate details, references, decisions, settings and page pairs. The desktop labels the same export **Export notes · plain JSON**. Save it before changing PDFs or closing the tab. Nothing is autosaved. Keep it private along with the original PDFs. The JSON contains no PDF bytes.
 
 Reopen the offline HTML or an HTTPS deployment, load both identical files in the same order, recreate the pairings and settings, then compare. Choose **Restore notes** and select the JSON file. A SHA-256 check covers both originals, comparison settings, pairings, alignment and region geometry. A changed file or different rendering can prevent a match. A mismatch leaves the current notes intact. Keep the CSV as a readable backup. The check verifies compatibility, not the author of the notes.
 

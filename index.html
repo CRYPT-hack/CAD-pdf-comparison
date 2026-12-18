@@ -1133,6 +1133,64 @@
         padding: 7px;
         color: inherit;
       }
+      #pricing {
+        padding-top: 0;
+      }
+      #estimateLine {
+        min-width: 150px;
+        flex: 1;
+      }
+      #pricingStatus {
+        color: var(--muted);
+      }
+      #projects {
+        margin: 16px 0;
+        border-left: 4px solid var(--teal);
+      }
+      #projects .row {
+        padding: 10px 16px;
+      }
+      #projects select {
+        max-width: min(95%, 370px);
+        flex: 1;
+      }
+      #projects input {
+        min-width: 120px;
+        flex: 1;
+      }
+      #projects .small {
+        padding: 0 16px 10px;
+        display: block;
+        color: var(--muted);
+      }
+      #projects #projectStatus:empty {
+        display: none;
+      }
+      #projectStatus {
+        margin: 0 16px 12px;
+        color: var(--teal);
+        font-weight: 600;
+      }
+      #vaultBusy,
+      #countsDialog {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        color: var(--ink);
+        padding: 24px;
+        max-width: min(500px, 92%);
+        max-height: 90vh;
+      }
+      #countsDialog h2 {
+        margin-top: 0;
+      }
+      #countsPreview {
+        font-size: 13px;
+        background: var(--soft);
+        padding: 12px;
+      }
+      dialog::backdrop {
+        background: #13202c88;
+      }
     </style>
   </head>
   <body>
@@ -1152,6 +1210,46 @@
     </header>
     <main class="wrap" id="startup" role="status">Loading PDF tools…</main>
     <main class="wrap" id="workspace" inert>
+      <section class="panel" id="projects" hidden>
+        <div class="row">
+          <strong>Project library</strong>
+          <select aria-label="Saved snapshots" id="snapshots"></select>
+          <button class="button" id="openSnapshot" disabled>Open</button>
+          <button class="button" id="deleteSnapshot" disabled>Delete</button>
+          <input
+            aria-label="Project name"
+            id="projectName"
+            maxlength="60"
+            placeholder="Name this comparison"
+          />
+          <button class="button primary" id="saveSnapshot">
+            Save snapshot
+          </button>
+        </div>
+        <small class="small"
+          >Each save encrypts both PDFs, the last comparison settings and notes
+          on this device. No autosave. Separate register edits are excluded.
+          Downloads and printouts are unencrypted.</small
+        >
+        <p id="projectStatus" role="status"></p>
+      </section>
+      <dialog id="vaultBusy">Reading or saving this comparison…</dialog>
+      <dialog id="countsDialog" aria-labelledby="countsTitle">
+        <h2 id="countsTitle"></h2>
+        <p>
+          Only the counts and settings below will be exported. Window and filter
+          flags use 1 for on and 0 for off. Missing IDs exclude noise.
+        </p>
+        <pre id="countsPreview"></pre>
+        <p>
+          Counts can still be sensitive. This summary covers detected flags
+          only. It cannot certify completeness or approval.
+        </p>
+        <button class="button primary" id="downloadCounts">
+          Export counts JSON
+        </button>
+        <button class="button" id="closeCounts">Close</button>
+      </dialog>
       <section class="panel" id="setup">
         <div class="files">
           <label class="drop old" id="dropA"
@@ -1295,6 +1393,7 @@
       </p>
       <section class="summary" id="summary">
         <span class="mono" id="summaryText"></span><span class="spacer"></span
+        ><button class="button" id="showCounts">Review counts</button
         ><button class="button" id="issues" disabled>Issue CSV (0)</button
         ><button class="button" id="issuePrint" disabled>Print issues</button
         ><button class="button" id="report">Print review</button
@@ -1308,7 +1407,8 @@
           <strong class="mono" id="counter" aria-live="polite"></strong
           ><span class="spacer"></span
           ><button class="button" id="previous">← Previous</button
-          ><button class="button" id="next">Next →</button>
+          ><button class="button" id="next">Next →</button
+          ><button class="button" id="nextOpen">Next unresolved</button>
         </div>
         <div class="pair" id="crops"></div>
         <div class="row">
@@ -1335,6 +1435,25 @@
             maxlength="600"
             aria-label="Review note"
           /><a id="full">Full sheet ↓</a>
+        </div>
+        <div class="row" id="pricing">
+          <label
+            >Estimate
+            <select id="impact">
+              <option>Pending</option>
+              <option>Priced</option>
+              <option>No cost impact</option>
+              <option>Awaiting clarification</option>
+            </select>
+          </label>
+          <input
+            id="estimateLine"
+            maxlength="120"
+            aria-label="Estimate line or reason"
+            placeholder="Estimate line or reason"
+          />
+          <span class="small" id="pricingStatus" role="status"></span>
+          <button class="button" id="nextPrice">Next pricing gap</button>
         </div>
         <p class="mapHelp">
           Use the same issue ID for related regions on one sheet. Issue CSV
@@ -1501,6 +1620,7 @@
     <section id="paper"></section>
     <script src="engine.js"></script>
     <script src="register.js"></script>
+    <script src="projects.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

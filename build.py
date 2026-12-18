@@ -56,7 +56,8 @@ def bundle(cache):
         {type:'text/javascript'}))
     }"""
     register = (ROOT / 'register.js').read_text(encoding='utf-8')
-    for name, source in [('app.js', helper + '\n' + app), ('engine.js', engine), ('register.js', register)]:
+    for name, source in [('app.js', helper + '\n' + app), ('engine.js', engine), ('register.js', register),
+                         ('projects.js', (ROOT / 'projects.js').read_text(encoding='utf-8'))]:
         if '</script' in source.lower():
             raise ValueError('Unexpected script terminator')
         page = page.replace(f'<script src="{name}"></script>', '<script>'+source+'</script>')

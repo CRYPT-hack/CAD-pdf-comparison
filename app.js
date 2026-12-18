@@ -5,6 +5,10 @@
     await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.min.mjs");
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs";
+  // WebKitGTK file origins can stall during the PDF.js module worker handshake.
+  // Preload the bundled handler so PDF.js uses its loopback port in the desktop view.
+  if (window.webkit?.messageHandlers?.redline)
+    await import(pdfjsLib.GlobalWorkerOptions.workerSrc);
   if (!window.jspdf) throw Error("PDF exporter unavailable");
   const QUALITY = { standard: 1500, high: 3000, ultra: 4000 },
     MAX_PIXELS = 18e6;
@@ -246,7 +250,7 @@
 
   function ready() {
     // Leave the previous review intact on a failed upload, but prevent edits while replacing it.
-    for (const id of ["setup", "summary", "review", "results"])
+    for (const id of ["setup", "summary", "review", "results", "projects"])
       $(id).inert = state.busy;
     $("demo").disabled = state.busy;
     const ok = state.A && state.B && !state.busy;
@@ -259,9 +263,12 @@
     $("review").hidden = true;
     $("crops").replaceChildren();
     $("paper").replaceChildren();
-    $("sessionStatus").textContent =
-      "Save a local checkpoint before closing. To restore, repeat the same comparison first.";
+    $("sessionStatus").textContent = !$("projects").hidden
+      ? "Use Project library above to save both PDFs and decisions. Exported notes are unencrypted."
+      : "Save a local checkpoint before closing. To restore, repeat the same comparison first.";
     state.results = null;
+    state.runConfig = null;
+    $("projectStatus").textContent = "";
     state.currentChange = -1;
     $("summary").classList.remove("show");
     $("exportCsv").disabled = true;
@@ -290,6 +297,8 @@
         ({ box }) =>
           box.ref ||
           box.note ||
+          box.estimateLine ||
+          (box.impact && box.impact !== "Pending") ||
           (box.decision && box.decision !== "Unreviewed"),
       ) ||
       confirm(
@@ -320,6 +329,7 @@
           ids: await sheetIds(pdf),
         });
       }
+      if (state.results) $("projectName").value = "";
       clearResults();
       for (const [key, value] of Object.entries(pending)) {
         state[key]?.task.destroy().catch(console.warn);
@@ -371,6 +381,7 @@
       $("sensitivityValue").textContent = "6";
       await compare();
     }
+    return true;
   }
   function sample(revised) {
     const doc = new window.jspdf.jsPDF({
@@ -977,6 +988,7 @@
     ready();
     clearResults();
     $("status").classList.add("show");
+    const config = comparisonConfig(state, $);
     state.settings = [
       state.mode,
       state.alignment,
@@ -1102,6 +1114,7 @@
             ")",
         );
       }
+      state.runConfig = config;
       state.results = results;
       refreshIssues();
       renderSummary();
@@ -1357,6 +1370,7 @@
     $("decision").value = box.decision || "Unreviewed";
     $("note").value = box.note || "";
     $("issueRef").value = box.ref || "";
+    showPricing($, box);
     $("full").href = "#sheet-" + item.page;
     document
       .querySelectorAll(".card.focus")
@@ -1365,7 +1379,9 @@
     $("summary").scrollIntoView({ block: "start" });
   }
   $("decision").onchange = (e) => {
-    changeLocations()[state.currentChange].box.decision = e.target.value;
+    const b = changeLocations()[state.currentChange].box;
+    b.decision = e.target.value;
+    showPricing($, b);
     refreshIssues();
     count();
   };
@@ -1375,6 +1391,8 @@
         ({ box }) =>
           box.ref ||
           box.note ||
+          box.estimateLine ||
+          (box.impact && box.impact !== "Pending") ||
           (box.decision && box.decision !== "Unreviewed"),
       )
     ) {
@@ -1576,11 +1594,7 @@
       const key = await comparisonKey();
       const flags = changeLocations();
       if (!file) {
-        const entries = flags.map(({ box: b }) => ({
-          ref: b.ref || "",
-          note: b.note || "",
-          decision: b.decision || "Unreviewed",
-        }));
+        const entries = flags.map(reviewRecord);
         const payload = JSON.stringify({
           format: "redline-review/1",
           key,
@@ -1705,6 +1719,9 @@
         "Added tags",
         "Removed tags",
         "Settings",
+        "Estimate status",
+        "Estimate line or reason",
+        "Pricing gap",
       ],
     ];
     for (const item of state.results) {
@@ -1719,7 +1736,14 @@
         item.status,
       ];
       if (!item.changes.length)
-        rows.push([...prefix, ...Array(11).fill(""), state.settings]);
+        rows.push([
+          ...prefix,
+          ...Array(11).fill(""),
+          state.settings,
+          "",
+          "",
+          "",
+        ]);
       item.changes.forEach((b, i) =>
         rows.push([
           ...prefix,
@@ -1735,6 +1759,9 @@
           b.tags?.add.join(" | "),
           b.tags?.remove.join(" | "),
           state.settings,
+          b.decision === "Confirmed" ? b.impact || "Pending" : "",
+          b.decision === "Confirmed" ? b.estimateLine : "",
+          b.decision === "Confirmed" ? (pricingGap(b) ? "Yes" : "No") : "",
         ]),
       );
     }
@@ -2062,6 +2089,18 @@
       (state.B.file.name || "drawing").replace(/\.pdf$/i, "") +
         "-redline-review.pdf",
     );
+  });
+  installProjects({
+    $,
+    state,
+    changeLocations,
+    comparisonKey,
+    refreshIssues,
+    navigate,
+    loadFiles,
+    compare,
+    drawMap,
+    activateAlign,
   });
   installRegister({
     pdfjsLib,

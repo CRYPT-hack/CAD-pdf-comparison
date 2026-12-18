@@ -39,9 +39,37 @@ const assert = require("node:assert/strict");
     assert.match(await p.innerText("#counter"), /1 of 3/);
     await p.selectOption("#decision", "Confirmed");
     await p.fill("#note", '=10+20, "hello" <script>');
-    await p.click("#next");
+    assert.equal(await p.isVisible("#projects"), false);
+    await p.selectOption("#impact", "Priced");
+    assert.match(await p.innerText("#pricingStatus"), /missing/);
+    await p.click("#showCounts");
+    const preview = await p.innerText("#countsPreview");
+    const [countsFile] = await Promise.all([
+      p.waitForEvent("download"),
+      p.click("#downloadCounts"),
+    ]);
+    assert.equal(countsFile.suggestedFilename(), "review-counts.json");
+    const countsText = require("node:fs").readFileSync(
+      await countsFile.path(),
+      "utf8",
+    );
+    assert.equal(countsText, preview);
+    const counts = JSON.parse(countsText);
+    assert.equal(counts.unreviewed, 2);
+    assert.equal(counts.confirmed, 1);
+    assert.equal(counts.confirmedPricingGaps, 1);
+    assert.ok(Object.values(counts).every(Number.isSafeInteger));
+    assert.doesNotMatch(countsText, /hello|A-101|\.pdf/i);
+    await p.click("#closeCounts");
+    await p.click("#nextOpen");
     assert.equal(await p.inputValue("#note"), "");
-    await p.click("#previous");
+    await p.click("#nextPrice");
+    await p.fill("#estimateLine", "Lighting / 24");
+    await p.click("#showCounts");
+    const redacted = await p.innerText("#countsPreview");
+    assert.doesNotMatch(redacted, /Lighting/);
+    assert.equal(JSON.parse(redacted).confirmedPricingGaps, 0);
+    await p.click("#closeCounts");
     assert.equal(await p.inputValue("#decision"), "Confirmed");
     for (const [button, file] of [
       ["exportCsv", "review.csv"],
@@ -54,6 +82,7 @@ const assert = require("node:assert/strict");
       const data = require("node:fs").readFileSync(await download.path());
       if (file.endsWith(".csv")) {
         assert.match(data.toString(), /Confirmed/);
+        assert.ok(data.toString().includes('"Priced","Lighting / 24","No"'));
         assert.ok(data.toString().includes("'=10+20"));
       } else assert.equal(data.subarray(0, 4).toString(), "%PDF");
     }

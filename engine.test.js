@@ -151,7 +151,9 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     key: "hash",
     entries: [{ ...row, extra: true, x: 51 }],
   };
-  assert.deepEqual(validatedEntries(data, "hash", 1), [row]);
+  assert.deepEqual(validatedEntries(data, "hash", 1), [
+    { ...row, impact: "Pending", estimateLine: "" },
+  ]);
   assert.throws(() => validatedEntries(data, "other", 1), /mismatch/);
   assert.throws(() => validatedEntries(data, "hash", 2), /count/);
   for (const bad of [
@@ -159,6 +161,8 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     { note: "a".repeat(601) },
     { ref: "a".repeat(33) },
     { decision: "Override" },
+    { impact: "Approved" },
+    { estimateLine: "b".repeat(121) },
   ]) {
     assert.throws(
       () =>
@@ -226,4 +230,62 @@ test("PDF text coordinates account for scaled viewports and flipped page Y", () 
     aspect: 2,
     runs: [{ s: "001", l: 0.5, r: 0.6, t: 0.65, b: 0.75, rotated: false }],
   });
+});
+test("counts distinguish skipped rows, open decisions, noise and excluded IDs", () => {
+  const { reviewCounts } = require("./projects.js");
+  const actual = reviewCounts(
+    [
+      {
+        status: "added",
+        changes: [{ note: "SECRET", decision: "Needs check", ref: "E-201" }],
+      },
+      { status: "removed", changes: [{ ref: "   ", decision: "Confirmed" }] },
+      { status: "changed", changes: [{ decision: "Noise" }, { x: 913 }] },
+      { status: "same", changes: [] },
+    ],
+    { total: 6, roi: { x: 0.33 }, ignoreMarkup: false },
+  );
+  assert.deepEqual(actual, {
+    mappedRows: 6,
+    comparedRows: 4,
+    skippedRows: 2,
+    partialWindow: 1,
+    colorFilter: 0,
+    addedSheets: 1,
+    removedSheets: 1,
+    rowsWithOpenFlags: 2,
+    totalFlags: 4,
+    needsCheck: 1,
+    unreviewed: 1,
+    confirmed: 1,
+    noise: 1,
+    missingIssueId: 2,
+    confirmedPricingGaps: 1,
+  });
+});
+
+test("pricing gaps include unsupported price decisions and unconfirmed flags stay separate", () => {
+  const { pricingGap } = require("./projects.js");
+  const base = { decision: "Confirmed", impact: "Priced" };
+  assert.equal(pricingGap(base), true);
+  assert.equal(pricingGap({ ...base, estimateLine: "     " }), true);
+  assert.equal(pricingGap({ ...base, estimateLine: "Lighting / 24" }), false);
+  assert.equal(pricingGap({ ...base, impact: "No cost impact" }), true);
+  assert.equal(
+    pricingGap({
+      ...base,
+      impact: "No cost impact",
+      estimateLine: "drafting note only",
+    }),
+    false,
+  );
+  assert.equal(pricingGap({ ...base, decision: "Noise" }), false);
+  assert.equal(
+    pricingGap({
+      ...base,
+      impact: "Awaiting clarification",
+      estimateLine: "RFI 03",
+    }),
+    true,
+  );
 });
