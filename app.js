@@ -33,18 +33,234 @@
       ? Math.round(n / 1024) + " KB"
       : (n / 1048576).toFixed(1) + " MB";
   const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  async function sheetIds(pdf) {
+    const labels = await pdf.getPageLabels().catch(() => null),
+      ids = [];
+    for (let page = 1; page <= pdf.numPages; page++) {
+      let id = drawingId(labels?.[page - 1], []);
+      if (!id) {
+        try {
+          const pdfPage = await pdf.getPage(page);
+          const content = await pdfPage.getTextContent();
+          id = drawingId(
+            "",
+            content.items.map((t) => t.str),
+          );
+        } catch {
+          id = "";
+        }
+      }
+      ids.push(id);
+    }
+    return ids;
+  }
+  function sourceName(row) {
+    const side = (k, p, id) =>
+      p ? k + p + (id ? " " + id : "") : k + " absent";
+    return (
+      side("A", row.pageA, row.idA) + " / " + side("B", row.pageB, row.idB)
+    );
+  }
+  function plan(order = false) {
+    if (!state.A || !state.B) {
+      $("pairing").hidden = true;
+      return;
+    }
+    const A = state.A.ids,
+      B = state.B.ids;
+    state.mode = order ? "Page order" : "Sheet ID";
+    state.auto = suggestPairs(A, B);
+    state.map = suggestPairs(A, B, order);
+    state.anchors = [];
+    if (state.alignment === "manual") activateAlign("auto");
+    $("pages").value = "All";
+    $("pairing").hidden = false;
+    $("pairing").open = Math.max(A.length, B.length) > 1 || A[0] !== B[0];
+    drawMap();
+  }
+  function drawMap() {
+    const A = state.A.ids,
+      B = state.B.ids;
+    state.pairs = mappedSheets(A, B, state.map);
+    const matched = state.map.filter(Boolean).length;
+    const removed = A.length - matched,
+      added = B.length - matched;
+    const shifted = state.pairs.filter(
+      (r) => r.pageA && r.pageB && r.pageA !== r.pageB,
+    ).length;
+    const uncertain = state.pairs.some(
+      (r) => !r.pageA || !r.pageB || state.auto[r.pageA - 1] !== r.pageB,
+    );
+    $("mapSummary").textContent =
+      state.mode +
+      "   /   " +
+      matched +
+      " paired · " +
+      shifted +
+      " moved · " +
+      removed +
+      " A only · " +
+      added +
+      " B only";
+    $("mapNote").textContent = uncertain
+      ? "Check unmatched pages and inferred IDs. Each unpaired page is counted as added or removed."
+      : "Verify the suggested matches before comparing.";
+    $("mapSummary").classList.toggle("warnMap", uncertain);
+    $("acceptMap").hidden = !(
+      uncertain &&
+      (Math.max(A.length, B.length) > 1 ||
+        !matched ||
+        (A[0] && B[0] && A[0] !== B[0]))
+    );
+    $("checkedMap").checked = false;
+    $("byOrder").classList.toggle("chosen", state.mode === "Page order");
+    $("byId").classList.toggle("chosen", state.mode === "Sheet ID");
+    const root = $("mapping");
+    $("stale").hidden = !state.results;
+    root.replaceChildren();
+    const title = (k, p, id) =>
+      p ? k + p + "   ·   " + (id || "No unique ID") : "—";
+    state.pairs.forEach((r, i) => {
+      const row = document.createElement("div");
+      for (const value of [String(i + 1), title("A", r.pageA, r.idA)]) {
+        const col = document.createElement("span");
+        col.textContent = value;
+        row.append(col);
+      }
+      if (r.pageA) {
+        const pick = document.createElement("select");
+        pick.setAttribute(
+          "aria-label",
+          "Match A" + r.pageA + " to revised page",
+        );
+        pick.add(new Option("Unpaired — removed", ""));
+        // Avoid building a full A×B grid of options for a large drawing set.
+        function expand() {
+          const selected = pick.value;
+          pick.length = 1;
+          B.forEach((id, j) =>
+            pick.add(new Option(title("B", j + 1, id), String(j + 1))),
+          );
+          pick.value = selected;
+          pick.removeEventListener("focus", expand);
+          pick.removeEventListener("pointerdown", expand);
+        }
+        if (B.length <= 80) expand();
+        else {
+          if (r.pageB)
+            pick.add(new Option(title("B", r.pageB, r.idB), String(r.pageB)));
+          pick.addEventListener("focus", expand);
+          pick.addEventListener("pointerdown", expand);
+        }
+        pick.value = r.pageB || "";
+        pick.onchange = () => {
+          state.map = switchPair(state.map, i, Number(pick.value) || null);
+          state.mode = "Manual pairs";
+          state.anchors = [];
+          $("pages").value = "All";
+          if (state.alignment === "manual") activateAlign("auto");
+          drawMap();
+        };
+        row.append(pick);
+      } else {
+        const col = document.createElement("span");
+        col.textContent = title("B", r.pageB, r.idB);
+        row.append(col);
+      }
+      const status = document.createElement("b");
+      status.textContent = !r.pageA
+        ? "B only"
+        : !r.pageB
+          ? "A only"
+          : state.auto[i] !== r.pageB
+            ? "Verify"
+            : r.pageA === r.pageB
+              ? "Matched"
+              : "Moved";
+      row.append(status);
+      root.append(row);
+    });
+    $("anchors").disabled = !matched;
+  }
+  $("byOrder").onclick = () => plan(true);
+  $("byId").onclick = () => plan(false);
+  function firstPair() {
+    return state.pairs?.find((row) => row.pageA && row.pageB);
+  }
+  function saveRows(rows, suffix) {
+    const blob = new Blob(
+      ["\uFEFF", rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")],
+      { type: "text/csv;charset=utf-8" },
+    );
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download =
+      state.B.file.name.replace(/\.pdf$/i, "") + "-" + suffix + ".csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  function refreshIssues() {
+    const n = issueGroups(state.results).length;
+    $("issues").disabled = !n;
+    $("issuePrint").disabled = !n;
+    $("issues").textContent = "Issue CSV (" + n + ")";
+  }
+  $("issues").onclick = () => {
+    const rows = [
+      [
+        "Previous PDF",
+        "Revised PDF",
+        "Row",
+        "A page",
+        "A ID",
+        "B page",
+        "B ID",
+        "Issue",
+        "Regions",
+        "Decisions",
+        "Review notes",
+      ],
+    ];
+    for (const g of issueGroups(state.results)) {
+      const r = g.item;
+      rows.push([
+        state.A.file.name,
+        state.B.file.name,
+        r.page,
+        r.pageA,
+        r.idA,
+        r.pageB,
+        r.idB,
+        g.ref,
+        g.regions.join(" | "),
+        [...g.decisions].join(" | "),
+        [...g.notes].join(" | "),
+      ]);
+    }
+    saveRows(rows, "issues");
+  };
+  $("issueRef").oninput = (e) => {
+    changeLocations()[state.currentChange].box.ref = e.target.value;
+    refreshIssues();
+  };
+
   function ready() {
-    $("setup").inert = state.busy;
+    // Leave the previous review intact on a failed upload, but prevent edits while replacing it.
+    for (const id of ["setup", "summary", "review", "results"])
+      $(id).inert = state.busy;
     $("demo").disabled = state.busy;
     const ok = state.A && state.B && !state.busy;
     $("compare").disabled = !ok;
-    $("anchors").disabled = !ok;
+    $("anchors").disabled = !ok || !firstPair();
     $("windowBtn").disabled = !ok;
   }
   function clearResults() {
+    $("stale").hidden = true;
     $("review").hidden = true;
     $("crops").replaceChildren();
     $("paper").replaceChildren();
+    $("sessionStatus").textContent =
+      "Save a local checkpoint before closing. To restore, repeat the same comparison first.";
     state.results = null;
     state.currentChange = -1;
     $("summary").classList.remove("show");
@@ -72,7 +288,9 @@
     return (
       !changeLocations().some(
         ({ box }) =>
-          box.note || (box.decision && box.decision !== "Unreviewed"),
+          box.ref ||
+          box.note ||
+          (box.decision && box.decision !== "Unreviewed"),
       ) ||
       confirm(
         "Discard decisions and notes? Cancel to export your review first.",
@@ -82,6 +300,8 @@
   async function loadFiles(files, demo = false) {
     if (state.busy || !allowClear()) return;
     const pending = {};
+    $("status").classList.add("show");
+    updateStatus(0, 1, "Reading drawing numbers…");
     state.busy = true;
     ready();
     try {
@@ -94,7 +314,11 @@
         });
         pending[key] = { task, file };
         const pdf = await task.promise;
-        Object.assign(pending[key], { pdf, pages: pdf.numPages });
+        Object.assign(pending[key], {
+          pdf,
+          pages: pdf.numPages,
+          ids: await sheetIds(pdf),
+        });
       }
       clearResults();
       for (const [key, value] of Object.entries(pending)) {
@@ -112,9 +336,19 @@
       $("results").innerHTML =
         '<div class="notice empty">' +
         (state.A && state.B
-          ? "Ready to compare. Check the page order and select Compare drawings."
+          ? "Verify the sheet pairs above, then select Compare drawings."
           : "Load the other drawing revision to begin.") +
         "</div>";
+      plan(
+        state.A &&
+          state.B &&
+          ((state.A.pages === 1 &&
+            state.B.pages === 1 &&
+            (!state.A.ids[0] ||
+              !state.B.ids[0] ||
+              state.A.ids[0] !== state.B.ids[0])) ||
+            ![...state.A.ids, ...state.B.ids].some(Boolean)),
+      );
       state.roi = null;
       state.anchors = [];
       $("pages").value = "All";
@@ -126,6 +360,7 @@
       alert("Could not open the drawing. Choose an unlocked, valid PDF.");
       return;
     } finally {
+      $("status").classList.remove("show");
       state.busy = false;
       ready();
     }
@@ -143,6 +378,13 @@
       unit: "mm",
       format: "a4",
     });
+    // Regenerating the sample should preserve the file hashes in saved reviews.
+    doc.setFileId(
+      revised
+        ? "0000000000000000000000000000000B"
+        : "0000000000000000000000000000000A",
+    );
+    doc.setCreationDate("D:20261218000000+00'00'");
     doc.setDrawColor(28, 49, 68).setTextColor(28, 49, 68).setLineWidth(0.35);
     doc.rect(10, 10, 277, 190);
     doc.line(10, 174, 287, 174);
@@ -717,10 +959,17 @@
       openAnchors();
       return;
     }
-    const all = Math.max(state.A.pages, state.B.pages),
+    if (!$("acceptMap").hidden && !$("checkedMap").checked) {
+      $("pairing").open = true;
+      $("checkedMap").focus();
+      $("mapNote").textContent =
+        "Confirm the pairings below before comparing. Correct page matches first.";
+      return;
+    }
+    const all = state.pairs.length,
       pages = parsePages($("pages").value, all);
     if (!pages.length) {
-      alert("Enter sheet numbers in range 1 to " + all + " (e.g. 1 or 1-3).");
+      alert("Enter row numbers in range 1 to " + all + " (e.g. 1 or 1-3).");
       return;
     }
     if (!allowClear()) return;
@@ -729,6 +978,7 @@
     clearResults();
     $("status").classList.add("show");
     state.settings = [
+      state.mode,
       state.alignment,
       state.quality,
       "sensitivity " + $("sensitivity").value,
@@ -750,11 +1000,13 @@
       results = [];
     try {
       for (let index = 0; index < pages.length; index++) {
-        const page = pages[index];
+        const page = pages[index],
+          row = state.pairs[page - 1],
+          { pageA, pageB } = row;
         updateStatus(
           index,
           pages.length,
-          "ALIGNING + COMPARING SHEET " +
+          "ALIGNING + COMPARING ROW " +
             page +
             " (" +
             (index + 1) +
@@ -763,14 +1015,14 @@
             ")",
         );
         await nextFrame();
-        if (page <= state.A.pages && page <= state.B.pages) {
+        if (pageA && pageB) {
           const [ra, rb] = await Promise.all([
-            renderPage(state.A.pdf, page, QUALITY[state.quality]),
-            renderPage(state.B.pdf, page, QUALITY[state.quality]),
+            renderPage(state.A.pdf, pageA, QUALITY[state.quality]),
+            renderPage(state.B.pdf, pageB, QUALITY[state.quality]),
           ]);
           const [textA, textB] = await Promise.all([
-              textItems(state.A.pdf, page, ra),
-              textItems(state.B.pdf, page, rb),
+              textItems(state.A.pdf, pageA, ra),
+              textItems(state.B.pdf, pageB, rb),
             ]),
             analysis = await analysePair(ra, rb, options),
             tags = tagChanges(textA, textB, analysis.changes, analysis.matrix);
@@ -778,6 +1030,7 @@
             box.tags = tagChanges(textA, textB, [box], analysis.matrix);
           results.push({
             page,
+            ...row,
             status: analysis.changes.length ? "changed" : "same",
             w: analysis.w,
             h: analysis.h,
@@ -789,8 +1042,12 @@
             imgMarked: analysis.marked.toDataURL("image/jpeg", 0.9),
             imgOverlay: analysis.overlay.toDataURL("image/jpeg", 0.9),
           });
-        } else if (page <= state.B.pages) {
-          const r = await renderPage(state.B.pdf, page, QUALITY[state.quality]),
+        } else if (pageB) {
+          const r = await renderPage(
+              state.B.pdf,
+              pageB,
+              QUALITY[state.quality],
+            ),
             c = r.canvas,
             ctx = c.getContext("2d");
           ctx.strokeStyle = "#e86b20";
@@ -798,6 +1055,7 @@
           ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
           results.push({
             page,
+            ...row,
             status: "added",
             w: c.width,
             h: c.height,
@@ -810,9 +1068,14 @@
             imgOverlay: null,
           });
         } else {
-          const r = await renderPage(state.A.pdf, page, QUALITY[state.quality]);
+          const r = await renderPage(
+            state.A.pdf,
+            pageA,
+            QUALITY[state.quality],
+          );
           results.push({
             page,
+            ...row,
             status: "removed",
             w: r.canvas.width,
             h: r.canvas.height,
@@ -830,7 +1093,7 @@
         updateStatus(
           index + 1,
           pages.length,
-          "COMPARED SHEET " +
+          "COMPARED ROW " +
             page +
             " (" +
             (index + 1) +
@@ -840,6 +1103,7 @@
         );
       }
       state.results = results;
+      refreshIssues();
       renderSummary();
       renderResults();
       $("exportCsv").disabled = false;
@@ -986,8 +1250,10 @@
       out.push(
         '<article class="card" id="sheet-' +
           item.page +
-          '"><div class="card-head"><span class="sheet">SHEET ' +
+          '"><div class="card-head"><span class="sheet">ROW ' +
           String(item.page).padStart(2, "0") +
+          " · " +
+          escape(sourceName(item)) +
           '</span><span class="chip ' +
           kind +
           '">' +
@@ -1002,7 +1268,7 @@
     }
     $("results").innerHTML =
       out.join("") ||
-      '<div class="notice empty">No regions flagged in this range. Enable “Show unchanged sheets” to inspect every page.</div>';
+      '<div class="notice empty">No regions flagged in this range. Enable “Show sheets without flags” to inspect every page.</div>';
   }
   function changeLocations() {
     if (!state.results) return [];
@@ -1057,8 +1323,7 @@
   }
   function label({ item, box, index }) {
     return (
-      "Sheet " +
-      item.page +
+      sourceName(item) +
       " · Region " +
       (index + 1) +
       (box.drift ? " · Check alignment" : "") +
@@ -1091,6 +1356,7 @@
     $("crops").innerHTML = crop(item, box);
     $("decision").value = box.decision || "Unreviewed";
     $("note").value = box.note || "";
+    $("issueRef").value = box.ref || "";
     $("full").href = "#sheet-" + item.page;
     document
       .querySelectorAll(".card.focus")
@@ -1100,13 +1366,16 @@
   }
   $("decision").onchange = (e) => {
     changeLocations()[state.currentChange].box.decision = e.target.value;
+    refreshIssues();
     count();
   };
   window.addEventListener("beforeunload", (e) => {
     if (
       changeLocations().some(
         ({ box }) =>
-          box.note || (box.decision && box.decision !== "Unreviewed"),
+          box.ref ||
+          box.note ||
+          (box.decision && box.decision !== "Unreviewed"),
       )
     ) {
       e.preventDefault();
@@ -1116,7 +1385,255 @@
   $("note").oninput = (e) => {
     changeLocations()[state.currentChange].box.note = e.target.value;
   };
+  // Render only the relevant area of each page into the issue sheet.
+  // Both views use the same box and scale, even when several marks share an ID.
+  async function issueView(item, src, boxes, caption, color) {
+    const figure = document.createElement("figure"),
+      title = document.createElement("figcaption");
+    title.textContent = caption;
+    title.style.color = color;
+    figure.append(title);
+    if (!src) {
+      const absent = document.createElement("div");
+      absent.className = "absent";
+      absent.textContent = "Absent from this revision";
+      figure.append(absent);
+      return figure;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 900;
+    canvas.height = 540;
+    const ctx = canvas.getContext("2d"),
+      image = new Image();
+    image.src = src;
+    await image.decode();
+    const { x, y, width } = evidenceWindow(boxes, item.w);
+    const scale = canvas.width / width;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      image,
+      -x * scale,
+      -y * scale,
+      item.w * scale,
+      item.h * scale,
+    );
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = color;
+    for (const b of boxes)
+      ctx.strokeRect(
+        (b.x - x) * scale - 5,
+        (b.y - y) * scale - 5,
+        b.w * scale + 10,
+        b.h * scale + 10,
+      );
+    const clip = new Image();
+    clip.src = canvas.toDataURL("image/jpeg", 0.94);
+    clip.alt = caption;
+    await clip.decode();
+    figure.append(clip);
+    return figure;
+  }
+  $("issuePrint").onclick = async () => {
+    const rows = changeLocations(),
+      groups = issueGroups(state.results);
+    if (!groups.length || state.busy) return;
+    if (groups.length > 100) {
+      alert(
+        "Print up to 100 issues per report. Export Issue CSV for the complete list.",
+      );
+      return;
+    }
+    const paper = $("paper");
+    const noise = rows.filter(({ box }) => box.decision === "Noise").length;
+    const included = groups.reduce((n, g) => n + g.regions.length, 0);
+    $("workspace").inert = true;
+    $("demo").disabled = true;
+    $("issuePrint").textContent = "Preparing…";
+    try {
+      paper.className = "issueSheet";
+      paper.innerHTML =
+        '<div class="issueTitle"><b>REDLINE REVIEW &nbsp; / &nbsp; DRAWING COMPARISON</b><span>FOR REVIEW</span></div><h1>Issue register</h1>' +
+        '<p class="sourceFiles">A &nbsp; ' +
+        escape(state.A.file.name) +
+        " &nbsp; → &nbsp; B &nbsp; " +
+        escape(state.B.file.name) +
+        "</p>" +
+        '<div class="counts">' +
+        groups.length +
+        (groups.length === 1 ? " issue" : " issues") +
+        " &nbsp; / &nbsp; " +
+        included +
+        " of " +
+        rows.length +
+        " flags included &nbsp; / &nbsp; " +
+        noise +
+        " noise &nbsp; / &nbsp; " +
+        (rows.length - noise - included) +
+        " unassigned</div>";
+      for (const g of groups) {
+        const boxes = g.regions.map((n) => g.item.changes[n - 1]);
+        const tile = document.createElement("article");
+        const risk = boxes.some((b) => b.drift) ? " · Verify alignment" : "";
+        tile.innerHTML =
+          '<div class="ident"><strong>' +
+          escape(g.ref) +
+          "</strong><span>" +
+          escape([...g.decisions].join(" / ")) +
+          risk +
+          "</span></div>" +
+          '<div class="meta">Row ' +
+          g.item.page +
+          " &nbsp; / &nbsp; " +
+          escape(sourceName(g.item)) +
+          " &nbsp; / &nbsp; Regions " +
+          g.regions.join(", ") +
+          "</div>" +
+          '<p class="issueNotes">' +
+          escape([...g.notes].join("\n") || "No reviewer note") +
+          "</p>";
+        const pair = document.createElement("div");
+        pair.className = "evidence";
+        pair.append(
+          await issueView(
+            g.item,
+            g.item.imgA,
+            boxes,
+            "A   /   PREVIOUS",
+            "#b4382e",
+          ),
+          await issueView(
+            g.item,
+            g.item.imgB,
+            boxes,
+            "B   /   REVISED",
+            "#005c9e",
+          ),
+        );
+        tile.append(pair);
+        paper.append(tile);
+      }
+      const footer = document.createElement("div");
+      footer.className = "basis";
+      footer.textContent =
+        "Review basis  /  " +
+        state.settings +
+        "   ·   Only assigned, non-noise flags appear here. Check original drawings before sign-off.";
+      paper.append(footer);
+      await nextFrame();
+      window.print();
+    } catch (err) {
+      paper.replaceChildren();
+      console.error(err);
+      alert("Issue report failed. Try a smaller selection of rows.");
+    } finally {
+      $("workspace").inert = false;
+      $("demo").disabled = false;
+      $("issuePrint").textContent = "Print issues";
+    }
+  };
+  // Do not store document bytes in the checkpoint or write into browser storage.
+  async function digest(bytes) {
+    if (!globalThis.crypto?.subtle)
+      throw Error(
+        "To use checkpoints, open the offline HTML file or use HTTPS.",
+      );
+    const result = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(result), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+  }
+  async function comparisonKey() {
+    const hashes = [];
+    for (const data of [state.A, state.B]) {
+      if (!data.fingerprint)
+        data.fingerprint = await digest(await data.file.arrayBuffer());
+      hashes.push(data.fingerprint);
+    }
+    const layout = state.results.map((r) => [
+      r.pageA,
+      r.pageB,
+      r.idA,
+      r.idB,
+      r.w,
+      r.h,
+      r.matrix,
+      r.changes.map((b) => [b.x, b.y, b.w, b.h]),
+    ]);
+    return digest(
+      new TextEncoder().encode(
+        JSON.stringify([hashes, state.settings, layout]),
+      ),
+    );
+  }
+  async function checkpoint(file) {
+    if (!state.results || state.busy) return;
+    const status = $("sessionStatus");
+    $("workspace").inert = true;
+    $("demo").disabled = true;
+    status.textContent = "Verifying the comparison…";
+    try {
+      const key = await comparisonKey();
+      const flags = changeLocations();
+      if (!file) {
+        const entries = flags.map(({ box: b }) => ({
+          ref: b.ref || "",
+          note: b.note || "",
+          decision: b.decision || "Unreviewed",
+        }));
+        const payload = JSON.stringify({
+          format: "redline-review/1",
+          key,
+          settings: state.settings,
+          pairs: state.results.map((r) => [r.pageA, r.pageB]),
+          entries,
+        });
+        const blob = new Blob([payload], { type: "application/json" });
+        if (blob.size > 16 * 1024 * 1024)
+          throw Error("Checkpoint exceeds 16 MB. Export the CSV instead.");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download =
+          state.B.file.name.replace(/\.pdf$/i, "") + "-review.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        status.textContent =
+          "Checkpoint prepared. Keep your PDF originals and this JSON file together.";
+      } else {
+        if (file.size > 16 * 1024 * 1024)
+          throw Error("Checkpoint exceeds 16 MB.");
+        let saved;
+        try {
+          saved = JSON.parse(await file.text());
+        } catch {
+          throw Error("Choose a valid Redline Review checkpoint.");
+        }
+        const entries = validatedEntries(saved, key, flags.length);
+        if (!allowClear()) {
+          status.textContent = "Restore cancelled.";
+          return;
+        }
+        flags.forEach(({ box }, i) => Object.assign(box, entries[i]));
+        refreshIssues();
+        if (flags.length) navigate(0);
+        status.textContent = "Restored " + entries.length + " region records.";
+      }
+    } catch (err) {
+      status.textContent = err.message || "Could not process this checkpoint.";
+    } finally {
+      $("workspace").inert = false;
+      $("demo").disabled = false;
+    }
+  }
+  $("saveSession").onclick = () => checkpoint();
+  $("restoreSession").onclick = () => $("savedFile").click();
+  $("savedFile").onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) checkpoint(file);
+  };
   $("report").onclick = async () => {
+    $("paper").className = "";
     const rows = changeLocations(),
       paper = $("paper");
     if (rows.length > 100) {
@@ -1134,14 +1651,15 @@
       escape(state.settings) +
       "<br>Sheets in scope · " +
       state.results
-        .map((i) => i.page + " (" + i.changes.length + ")")
+        .map((i) => escape(sourceName(i)) + " (" + i.changes.length + ")")
         .join(", ") +
       "</p><p>Counts indicate flagged regions. Check original drawings before approval.</p>" +
       rows
         .map(
           (row) =>
             "<article><h2>" +
-            label(row) +
+            escape(label(row)) +
+            (row.box.ref ? " · " + escape(row.box.ref) : "") +
             " &nbsp; / &nbsp; " +
             escape(row.box.decision || "Unreviewed") +
             '</h2><div class="pair">' +
@@ -1169,9 +1687,14 @@
       [
         "Previous PDF",
         "Revised PDF",
-        "Sheet",
+        "Row",
+        "Previous page",
+        "Previous ID",
+        "Revised page",
+        "Revised ID",
         "Sheet status",
         "Region",
+        "Issue",
         "Decision",
         "Note",
         "Check alignment",
@@ -1189,14 +1712,19 @@
         state.A.file.name,
         state.B.file.name,
         item.page,
+        item.pageA,
+        item.idA,
+        item.pageB,
+        item.idB,
         item.status,
       ];
       if (!item.changes.length)
-        rows.push([...prefix, ...Array(10).fill(""), state.settings]);
+        rows.push([...prefix, ...Array(11).fill(""), state.settings]);
       item.changes.forEach((b, i) =>
         rows.push([
           ...prefix,
           i + 1,
+          b.ref,
           b.decision || "Unreviewed",
           b.note,
           b.drift ? "Yes" : "",
@@ -1210,15 +1738,7 @@
         ]),
       );
     }
-    const blob = new Blob(
-      ["\uFEFF", rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")],
-      { type: "text/csv;charset=utf-8" },
-    );
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = state.B.file.name.replace(/\.pdf$/i, "") + "-review.csv";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    saveRows(rows, "review");
   };
 
   $("previous").addEventListener("click", () => navigate(-1));
@@ -1227,8 +1747,8 @@
 
   function previewData() {
     return Promise.all([
-      renderPage(state.A.pdf, 1, 1500),
-      renderPage(state.B.pdf, 1, 1500),
+      renderPage(state.A.pdf, firstPair()?.pageA || 1, 1500),
+      renderPage(state.B.pdf, firstPair().pageB, 1500),
     ]).then(([a, b]) => ({
       a: a.canvas.toDataURL("image/jpeg", 0.92),
       b: b.canvas.toDataURL("image/jpeg", 0.92),
@@ -1253,6 +1773,11 @@
       .join("");
   }
   async function openAnchors() {
+    if (!firstPair()) {
+      activateAlign("auto");
+      alert("Match at least one sheet before setting anchors.");
+      return;
+    }
     if (!state.A || !state.B) return;
     state.modal = {
       type: "anchors",
@@ -1262,7 +1787,7 @@
     };
     $("modal").classList.add("show");
     $("modalContent").innerHTML =
-      '<div class="modal-head"><div><h2>Manual alignment — three matching points</h2><p>Use stable drawing geometry: border intersections, terminal corners, or grid intersections. Do not use a revision cloud, text, or page edge.</p></div><span class="spacer"></span><button class="button" id="closeModal">Close</button></div><div class="modal-body"><div class="notice warn">Loading the first sheet preview…</div></div>';
+      '<div class="modal-head"><div><h2>Manual alignment — three matching points</h2><p>Use stable drawing geometry: border intersections, terminal corners, or grid intersections. Do not use a revision cloud, text, or page edge.</p></div><span class="spacer"></span><button class="button" id="closeModal">Close</button></div><div class="modal-body"><div class="notice warn">Loading the first paired sheet…</div></div>';
     try {
       state.modal.preview = await previewData();
       renderAnchorModal();
@@ -1358,10 +1883,10 @@
     };
     $("modal").classList.add("show");
     $("modalContent").innerHTML =
-      '<div class="modal-head"><div><h2>Select compare window</h2><p>Drag over the drawing area you want to compare. Areas outside this window, such as a title block, are ignored.</p></div></div><div class="modal-body"><div class="notice warn">Loading the first sheet preview…</div></div>';
+      '<div class="modal-head"><div><h2>Select compare window</h2><p>Drag over the drawing area you want to compare. Areas outside this window, such as a title block, are ignored.</p></div></div><div class="modal-body"><div class="notice warn">Loading the first paired sheet…</div></div>';
     try {
       state.modal.preview = (
-        await renderPage(state.A.pdf, 1, 1500)
+        await renderPage(state.A.pdf, firstPair()?.pageA || 1, 1500)
       ).canvas.toDataURL("image/jpeg", 0.92);
       renderWindowModal();
     } catch (err) {
@@ -1490,25 +2015,43 @@
     const { jsPDF } = window.jspdf;
     let doc = null;
     for (const item of state.results) {
-      const orientation = item.w > item.h ? "l" : "p";
+      const band = Math.max(32, Math.round(item.w * 0.029)),
+        orientation = item.w > item.h + band ? "l" : "p";
       if (!doc)
         doc = new jsPDF({
           orientation,
           unit: "px",
-          format: [item.w, item.h],
+          format: [item.w, item.h + band],
           hotfixes: ["px_scaling"],
         });
-      else doc.addPage([item.w, item.h], orientation);
+      else doc.addPage([item.w, item.h + band], orientation);
       const image =
         state.view === "overlay" && item.imgOverlay
           ? item.imgOverlay
           : item.imgMarked || item.imgA;
       if (image) doc.addImage(image, "JPEG", 0, 0, item.w, item.h);
+      doc.setFillColor(20, 42, 56);
+      doc.rect(0, item.h, item.w, band, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(band * 0.33);
+      doc.text(
+        "ROW " +
+          item.page +
+          "   /   " +
+          sourceName(item) +
+          "   /   " +
+          (item.status === "same" ? "NO FLAGS" : item.status.toUpperCase()) +
+          "   /   " +
+          item.changes.length +
+          " REGIONS",
+        band * 0.45,
+        item.h + band * 0.65,
+      );
       if (item.status === "removed") {
         doc.setFontSize(24);
         doc.setTextColor(201, 37, 45);
         doc.text(
-          "Sheet " + item.page + " was removed",
+          "Page A" + item.pageA + " was removed",
           item.w / 2,
           item.h / 2,
           { align: "center" },

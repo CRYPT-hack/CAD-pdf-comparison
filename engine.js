@@ -251,6 +251,132 @@ function csvEscape(value) {
   if (/^\s*[=+@\-＝＋＠－]|^[\t\r\n]/u.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
+// Conservative sheet identifiers. Return no suggestion when references compete.
+function drawingId(label, strings) {
+  const clean = (s) =>
+    String(s || "")
+      .toUpperCase()
+      .replace(/[‐‑–—]/g, "-")
+      .trim();
+  const code = /^[A-Z]{1,4}[-.]?\d{3,5}(?:\.\d{1,3})?[A-Z]?$/;
+  const pdfLabel = clean(label);
+  if (code.test(pdfLabel)) return pdfLabel;
+  const ids = new Set();
+  for (const s of strings) {
+    const words = clean(s)
+      .replace(/\s*-\s*/g, "-")
+      .split(/[\s,;|:/()]+/);
+    for (const word of words) if (code.test(word)) ids.add(word);
+    if (ids.size > 1) return "";
+  }
+  return [...ids][0] || "";
+}
+function suggestPairs(A, B, order = false) {
+  const index = (list) => {
+    const ids = new Map();
+    list.forEach((id, i) => {
+      if (id) ids.set(id, ids.has(id) ? null : i + 1);
+    });
+    return ids;
+  };
+  const a = index(A),
+    b = index(B);
+  return A.map((id, i) => {
+    if (order) return i < B.length ? i + 1 : null;
+    return id && a.get(id) && b.get(id) ? b.get(id) : null;
+  });
+}
+function mappedSheets(A, B, choices) {
+  if (A.length !== choices.length) throw Error("Incomplete sheet map");
+  const used = new Set();
+  const rows = choices.map((p, i) => {
+    if (p !== null) {
+      if (!Number.isInteger(p) || p < 1 || p > B.length || used.has(p))
+        throw Error("Duplicate or invalid revised sheet");
+      used.add(p);
+    }
+    return { pageA: i + 1, pageB: p, idA: A[i], idB: p ? B[p - 1] : "" };
+  });
+  B.forEach((id, i) => {
+    if (!used.has(i + 1))
+      rows.push({ pageA: null, pageB: i + 1, idA: "", idB: id });
+  });
+  return rows;
+}
+function switchPair(choices, index, pageB) {
+  const next = choices.slice();
+  const used = pageB ? next.indexOf(pageB) : -1;
+  if (used >= 0) next[used] = next[index];
+  next[index] = pageB;
+  return next;
+}
+function issueGroups(results) {
+  const list = [];
+  for (const item of results) {
+    const groups = new Map();
+    item.changes.forEach((box, i) => {
+      const ref = String(box.ref || "")
+        .trim()
+        .toUpperCase();
+      if (!ref || box.decision === "Noise") return;
+      if (!groups.has(ref))
+        groups.set(ref, {
+          item,
+          ref,
+          regions: [],
+          decisions: new Set(),
+          notes: new Set(),
+        });
+      const group = groups.get(ref);
+      group.regions.push(i + 1);
+      group.decisions.add(box.decision || "Unreviewed");
+      if (box.note?.trim()) group.notes.add(box.note.trim());
+    });
+    list.push(
+      ...Array.from(groups.values()).sort((a, b) =>
+        a.ref.localeCompare(b.ref, "en", { numeric: true }),
+      ),
+    );
+  }
+  return list;
+}
+
+function evidenceWindow(boxes, pageWidth) {
+  const x0 = Math.min(...boxes.map((b) => b.x)),
+    y0 = Math.min(...boxes.map((b) => b.y));
+  const x1 = Math.max(...boxes.map((b) => b.x + b.w)),
+    y1 = Math.max(...boxes.map((b) => b.y + b.h));
+  const width = Math.max(
+    0.14 * pageWidth,
+    (x1 - x0) * 1.4,
+    ((y1 - y0) * 1.4 * 5) / 3,
+  );
+  return {
+    x: (x0 + x1 - width) / 2,
+    y: (y0 + y1 - (width * 3) / 5) / 2,
+    width,
+  };
+}
+function validatedEntries(data, key, count) {
+  if (data?.format !== "redline-review/1" || data.key !== key)
+    throw Error(
+      "Checkpoint mismatch. Use the same two PDFs, settings and sheet pairs.",
+    );
+  if (!Array.isArray(data.entries) || data.entries.length !== count)
+    throw Error("Wrong region count in checkpoint.");
+  return data.entries.map((e) => {
+    if (
+      !e ||
+      typeof e.ref !== "string" ||
+      e.ref.length > 32 ||
+      typeof e.note !== "string" ||
+      e.note.length > 600 ||
+      !["Confirmed", "Needs check", "Unreviewed", "Noise"].includes(e.decision)
+    )
+      throw Error("Invalid review record. No changes were applied.");
+    return { ref: e.ref, note: e.note, decision: e.decision };
+  });
+}
 if (typeof module !== "undefined")
   module.exports = {
     changesFromMask,
@@ -259,4 +385,11 @@ if (typeof module !== "undefined")
     flagDrift,
     parsePages,
     csvEscape,
+    drawingId,
+    suggestPairs,
+    mappedSheets,
+    switchPair,
+    issueGroups,
+    evidenceWindow,
+    validatedEntries,
   };

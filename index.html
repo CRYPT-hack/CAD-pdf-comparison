@@ -750,6 +750,203 @@
           max-height: 170px;
         }
       }
+
+      #pairing {
+        padding: 14px 18px;
+        border-block: 1px solid var(--line);
+        background: #f7fafc;
+      }
+      #pairing summary {
+        cursor: pointer;
+        font-weight: 700;
+      }
+      #mapSummary {
+        font-size: 12px;
+        color: #026c70;
+      }
+      #mapSummary.warnMap {
+        color: #954712;
+      }
+      .mapHead {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 12px 0;
+      }
+      .mapHead .chosen {
+        background: #163544;
+        color: white;
+      }
+      .mapHelp,
+      #mapNote {
+        font-size: 12px;
+        color: #4f6572;
+      }
+      #review .mapHelp {
+        margin: 0 18px 15px;
+      }
+      #issueRef {
+        width: 150px;
+      }
+      .sheetMap {
+        max-height: 275px;
+        overflow: auto;
+        border: 1px solid #d9e3e7;
+        background: white;
+        border-radius: 7px;
+      }
+      .mapLabels,
+      #mapping > div {
+        display: grid;
+        grid-template-columns: 45px 1fr 1.2fr 90px;
+        gap: 8px;
+        align-items: center;
+        min-width: 510px;
+        padding: 7px 14px;
+        font: 12px monospace;
+        border-bottom: 1px solid #edf2f3;
+      }
+      .mapLabels {
+        background: #e7eff2;
+        position: sticky;
+        top: 0;
+      }
+      #mapping b {
+        color: #0b6868;
+      }
+      #mapping select,
+      #mapping input {
+        font: inherit;
+        padding: 6px;
+        border: 1px solid #adbec6;
+        border-radius: 4px;
+        background: white;
+        color: #152d3f;
+        min-width: 0;
+      }
+      #acceptMap {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .reviewTools {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 12px 16px;
+        border-top: 1px solid #d6e0e5;
+        background: #f6f9fa;
+      }
+      .reviewTools .button {
+        border: 1px solid #cbd5dc;
+        padding: 7px 10px;
+      }
+      .reviewTools .small {
+        font-size: 12px;
+        color: #385161;
+        flex: 1 1 280px;
+      }
+      #issuePrint:not(:disabled) {
+        background: #06645f;
+        color: white;
+      }
+      #paper.issueSheet {
+        font-family: Arial, system-ui, sans-serif;
+        color: #173346;
+      }
+      .issueSheet .issueTitle,
+      .issueSheet .ident {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .issueSheet .issueTitle {
+        border-top: 3pt solid #086a65;
+        padding-top: 4mm;
+        font: 8pt monospace;
+        color: #086a65;
+      }
+      .issueSheet .issueTitle span {
+        color: #a53721;
+        font-weight: bold;
+      }
+      #paper.issueSheet h1 {
+        font-size: 21pt;
+        margin: 2mm 0 1mm;
+        letter-spacing: -0.03em;
+      }
+      #paper.issueSheet .sourceFiles {
+        margin: 0;
+        font-size: 10pt;
+      }
+      .issueSheet .counts,
+      .issueSheet .basis {
+        font-size: 8pt;
+        line-height: 1.5;
+        color: #405b6b;
+        padding: 2.5mm 0;
+      }
+      #paper.issueSheet article {
+        display: grid;
+        grid-template-columns: 34% minmax(0, 1fr);
+        grid-template-rows: auto auto 1fr;
+        gap: 1.6mm 4mm;
+        padding: 4mm 0;
+        border-top: 1pt solid #879aa7;
+        break-inside: avoid;
+      }
+      .issueSheet .ident strong {
+        font: 700 12pt monospace;
+        color: #00675d;
+      }
+      .issueSheet .ident span {
+        font:
+          bold 8pt Arial,
+          sans-serif;
+      }
+      .issueSheet .meta,
+      .issueSheet figcaption {
+        font: 7.5pt/1.4 monospace;
+        color: #476271;
+      }
+      #paper.issueSheet .issueNotes {
+        margin: 0;
+        font:
+          9pt/1.4 Arial,
+          sans-serif;
+      }
+      .issueSheet .evidence {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-area: 1/2/4/3;
+        gap: 2.5mm;
+        align-self: start;
+      }
+      .issueSheet figure {
+        margin: 0;
+      }
+      .issueSheet figcaption {
+        margin-bottom: 1.5mm;
+        font-weight: 700;
+      }
+      .issueSheet img,
+      .issueSheet .absent {
+        width: 100%;
+        aspect-ratio: 5/3;
+        display: block;
+        border: 0.5pt solid #b3c4cc;
+      }
+      .issueSheet .absent {
+        display: grid;
+        place-items: center;
+        font: 8pt monospace;
+      }
+      .issueSheet .basis {
+        border-top: 1pt solid #2f4d5c;
+      }
     </style>
   </head>
   <body>
@@ -788,6 +985,31 @@
             ><span class="fileinfo" id="infoB"></span
           ></label>
         </div>
+        <details id="pairing" hidden>
+          <summary>
+            Sheet matching &nbsp; <span class="mono" id="mapSummary"></span>
+          </summary>
+          <div class="mapHead">
+            <button class="button" id="byId">Match by ID</button
+            ><button class="button" id="byOrder">Page order</button
+            ><span id="mapNote" role="status"></span>
+          </div>
+          <div class="sheetMap">
+            <div class="mapLabels">
+              <b>Row</b><b>Previous</b><b>Revised</b><b>Check</b>
+            </div>
+            <div id="mapping"></div>
+          </div>
+          <p class="mapHelp">
+            Choose a revised page for each row. Selecting a page in use swaps
+            the two assignments. Unused B pages appear below. Changes apply on
+            the next comparison.
+          </p>
+          <label id="acceptMap" hidden
+            ><input id="checkedMap" type="checkbox" /> I checked the pairings
+            and any added or removed sheets.</label
+          >
+        </details>
         <div class="controls">
           <div class="control">
             <span class="label">ALIGNMENT</span>
@@ -804,12 +1026,12 @@
             Select compare window
           </button>
           <div class="control">
-            <span class="label">PAGES</span
+            <span class="label">ROWS</span
             ><input
               class="compact page-range"
               id="pages"
               value="All"
-              aria-label="Pages to compare"
+              aria-label="Rows to compare"
             />
           </div>
           <div class="control">
@@ -859,17 +1081,23 @@
           >
         </div>
         <p class="hint">
-          Match sheets by page number. Check the overlay for doubled lines and
-          use three manual anchors if needed. Verify every candidate against the
-          originals before sign-off.
+          Review the sheet matches first. Check the overlay for doubled lines
+          and use three manual anchors if needed. Verify every candidate against
+          the originals before sign-off.
         </p>
       </section>
       <section class="status" id="status">
         <div class="track"><i id="bar"></i></div>
         <p id="statusText"></p>
       </section>
+      <p id="stale" class="notice warn" hidden>
+        Sheet pairing changed. The results and downloads below still refer to
+        the previous comparison.
+      </p>
       <section class="summary" id="summary">
         <span class="mono" id="summaryText"></span><span class="spacer"></span
+        ><button class="button" id="issues" disabled>Issue CSV (0)</button
+        ><button class="button" id="issuePrint" disabled>Print issues</button
         ><button class="button" id="report">Print review</button
         ><button class="button" id="exportCsv" disabled>Review CSV</button
         ><button class="button primary" id="exportPdf" disabled>
@@ -895,12 +1123,37 @@
             </select></label
           >
           <input
+            id="issueRef"
+            maxlength="32"
+            placeholder="Issue ID, e.g. R01"
+            aria-label="Issue ID"
+            title="Reuse an ID to group related regions on this sheet. Noise is excluded from Issue CSV."
+          />
+          <input
             type="text"
             id="note"
             placeholder="Add a review note…"
             maxlength="600"
             aria-label="Review note"
           /><a id="full">Full sheet ↓</a>
+        </div>
+        <p class="mapHelp">
+          Use the same issue ID for related regions on one sheet. Issue CSV
+          groups assigned regions and skips noise. Review CSV keeps every flag.
+        </p>
+        <div class="reviewTools">
+          <button class="button" id="saveSession">Save notes</button
+          ><button class="button" id="restoreSession">Restore notes</button
+          ><input
+            type="file"
+            accept=".json,application/json"
+            hidden
+            id="savedFile"
+          />
+          <span class="small" id="sessionStatus" role="status"
+            >Save a local checkpoint before closing. To restore, repeat the same
+            comparison first.</span
+          >
         </div>
       </section>
       <section class="results" id="results">

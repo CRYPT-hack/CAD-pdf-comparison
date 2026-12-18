@@ -75,3 +75,94 @@ test("CSV quotes, formulas and multiline notes", () => {
   for (const raw of [" =10+2", "@cmd", "-2", "+2", "\ttext"])
     assert.ok(csvEscape(raw).startsWith("\"'"));
 });
+
+const {
+  drawingId,
+  suggestPairs,
+  mappedSheets,
+  switchPair,
+  issueGroups,
+} = require("./engine.js");
+test("sheet identification prefers explicit PDF labels and rejects ambiguous text", () => {
+  assert.equal(drawingId("A-102", ["SEE E-101"]), "A-102");
+  assert.equal(drawingId("1", ["E–201 / P01", "E-201"]), "E-201");
+  assert.equal(drawingId(null, ["A-102", "A-103"]), "");
+  assert.equal(drawingId(null, ["101", "D1", "L2", "P01"]), "");
+});
+test("match by ID across insertions, reordering, missing and duplicate sheets", () => {
+  const a = ["E-101", "A-201", "A-202", "A-202", "", "S-100"];
+  const b = ["X-102", "A-201", "E-101", "A-202", "S-100", "S-100"];
+  const m = suggestPairs(a, b);
+  assert.deepEqual(m, [3, 2, null, null, null, null]);
+  const rows = mappedSheets(a, b, m);
+  assert.equal(rows.length, 10);
+  assert.deepEqual(
+    rows.filter((r) => r.pageA === null).map((r) => r.pageB),
+    [1, 4, 5, 6],
+  );
+  assert.deepEqual(suggestPairs(["", ""], [""], true), [1, null]);
+});
+test("manual remapping preserves a one-to-one relationship", () => {
+  const m = switchPair([1, 2, 3], 0, 2);
+  assert.deepEqual(m, [2, 1, 3]);
+  assert.deepEqual(switchPair(m, 1, null), [2, null, 3]);
+  assert.throws(() => mappedSheets(["", ""], ["", ""], [1, 1]));
+  assert.throws(() => mappedSheets([""], [""], [2]));
+});
+test("issue references stay sheet-specific and exclude noise and unassigned flags", () => {
+  const rows = issueGroups([
+    {
+      changes: [
+        { ref: "r01", decision: "Confirmed", note: "Desk" },
+        { ref: " R01 ", decision: "Needs check", note: "Desk" },
+        { ref: "r01", decision: "Noise" },
+        { note: "test" },
+      ],
+    },
+    { changes: [{ ref: "R01" }] },
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].regions, [1, 2]);
+  assert.deepEqual([...rows[0].decisions], ["Confirmed", "Needs check"]);
+  assert.deepEqual([...rows[0].notes], ["Desk"]);
+  assert.deepEqual(rows[1].regions, [1]);
+});
+const { evidenceWindow, validatedEntries } = require("./engine.js");
+test("one aligned evidence window contains every mark in a group", () => {
+  const boxes = [
+    { x: 75, y: 40, w: 130, h: 4 },
+    { x: 556, y: 1234, w: 5, h: 9 },
+  ];
+  const w = evidenceWindow(boxes, 2000);
+  for (const b of boxes) {
+    assert.ok(w.x < b.x && w.y < b.y);
+    assert.ok(w.x + w.width > b.x + b.w && w.y + (w.width * 3) / 5 > b.y + b.h);
+  }
+});
+test("checkpoint verification rejects mismatched sources and invalid records", () => {
+  const row = { ref: "Q1", note: "entry", decision: "Needs check" };
+  const data = {
+    format: "redline-review/1",
+    key: "hash",
+    entries: [{ ...row, extra: true, x: 51 }],
+  };
+  assert.deepEqual(validatedEntries(data, "hash", 1), [row]);
+  assert.throws(() => validatedEntries(data, "other", 1), /mismatch/);
+  assert.throws(() => validatedEntries(data, "hash", 2), /count/);
+  for (const bad of [
+    { note: 1 },
+    { note: "a".repeat(601) },
+    { ref: "a".repeat(33) },
+    { decision: "Override" },
+  ]) {
+    assert.throws(
+      () =>
+        validatedEntries(
+          { ...data, entries: [row, { ...row, ...bad }] },
+          "hash",
+          2,
+        ),
+      /Invalid/,
+    );
+  }
+});

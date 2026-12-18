@@ -107,6 +107,7 @@ const assert = require("node:assert/strict");
         );
         await p.waitForSelector("#setup:not([inert])");
       }
+      if (await p.isVisible("#checkedMap")) await p.check("#checkedMap");
       await p.click("#compare");
       await p.waitForSelector("#summary.show");
       console.log(
@@ -116,6 +117,125 @@ const assert = require("node:assert/strict");
       );
       assert.ok((await p.innerText("#summaryText")).includes(expected));
     }
+    // A sheet moved between revisions and an extra page was inserted first.
+    for (const [key, ids] of [
+      ["A", ["A-101", "E-201"]],
+      ["B", ["S-301", "E-201", "A-101"]],
+    ]) {
+      await p.evaluate(
+        ([key, ids]) => {
+          const doc = new window.jspdf.jsPDF();
+          ids.forEach((id, i) => {
+            if (i) doc.addPage();
+            doc.text(id, 150, 270);
+            doc.rect(15, 20, id === "E-201" ? 25 : 50, 20);
+          });
+          const dt = new DataTransfer();
+          dt.items.add(
+            new File([doc.output("arraybuffer")], key + ".pdf", {
+              type: "application/pdf",
+            }),
+          );
+          const el = document.getElementById("file" + key);
+          el.files = dt.files;
+          el.dispatchEvent(new Event("change"));
+        },
+        [key, ids],
+      );
+      await p.waitForSelector("#setup:not([inert])");
+    }
+    assert.match(
+      await p.innerText("#mapSummary"),
+      /2 paired · 1 moved · 0 A only · 1 B only/,
+    );
+    const first = p.getByLabel("Match A1 to revised page");
+    assert.equal(await first.inputValue(), "3");
+    await first.selectOption("2");
+    assert.equal(
+      await p.getByLabel("Match A2 to revised page").inputValue(),
+      "3",
+    );
+    await p.click("#byId");
+    await p.click("#compare");
+    assert.equal(await p.isVisible("#summary"), false);
+    await p.check("#checkedMap");
+    await p.click("#compare");
+    await p.waitForSelector("#summary.show");
+    assert.match(
+      await p.innerText("#summaryText"),
+      /0 REGIONS ON MATCHED SHEETS.*1 ADDED/,
+    );
+    const [csv] = await Promise.all([
+      p.waitForEvent("download"),
+      p.click("#exportCsv"),
+    ]);
+    const allRows = require("node:fs")
+      .readFileSync(await csv.path(), "utf8")
+      .split("\r\n");
+    assert.equal(allRows.length, 4);
+    assert.ok(allRows[1].includes('"1","A-101","3","A-101","same"'));
+    assert.ok(allRows[3].includes('"1","S-301","added"'));
+    assert.equal(new Set(allRows.map((r) => r.split('","').length)).size, 1);
+    await p.click("#demo");
+    await p.waitForSelector("#review:not([inert])");
+    assert.match(await p.innerText("#counter"), /A-101.*1 of 3/);
+    await p.fill("#issueRef", "R01");
+    await p.fill("#note", "First");
+    await p.click("#next");
+    await p.fill("#issueRef", "r01");
+    await p.fill("#note", "Second");
+    assert.equal(await p.innerText("#issues"), "Issue CSV (1)");
+    const [grouped] = await Promise.all([
+      p.waitForEvent("download"),
+      p.click("#issues"),
+    ]);
+    assert.match(
+      require("node:fs").readFileSync(await grouped.path(), "utf8"),
+      /"R01","1 \| 2","Unreviewed","First \| Second"/,
+    );
+
+    const [saved] = await Promise.all([
+      p.waitForEvent("download"),
+      p.click("#saveSession"),
+    ]);
+    const original = require("node:fs").readFileSync(await saved.path());
+    const wrong = JSON.parse(original.toString());
+    wrong.key = "other";
+    await p.fill("#note", "Keep this until a valid file arrives");
+    await p.setInputFiles("#savedFile", {
+      name: "other.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(wrong)),
+    });
+    await p.getByText(/Checkpoint mismatch/).waitFor();
+    assert.equal(
+      await p.inputValue("#note"),
+      "Keep this until a valid file arrives",
+    );
+    await p.click("#demo");
+    await p.waitForSelector("#review:not([inert])");
+    assert.equal(await p.inputValue("#note"), "");
+    await p.setInputFiles("#savedFile", {
+      name: "correct.json",
+      mimeType: "application/json",
+      buffer: original,
+    });
+    await p.getByText(/Restored 3 region records/).waitFor();
+    assert.equal(await p.inputValue("#note"), "First");
+    await p.click("#next");
+    assert.equal(await p.inputValue("#note"), "Second");
+    await p.fill("#note", "<script>test</script>");
+    await p.evaluate(() => delete document.body.dataset.ready);
+    await p.click("#issuePrint");
+    await p.waitForSelector("body[data-ready=ok]");
+    assert.equal(await p.locator("#paper .evidence img").count(), 2);
+    assert.match(
+      await p.locator("#paper").textContent(),
+      /1 issues?\s+\/\s+2 of 3 flags included/,
+    );
+    assert.equal(await p.locator("#paper script").count(), 0);
+    assert.match(await p.locator("#paper").textContent(), /<script>test/);
+
     console.log("Network", net, "Errors", err);
     assert.equal(net.length + err.length, 0);
   } finally {

@@ -10,11 +10,24 @@ Open **Redline-Review.html** in a current Chromium browser. Choose **Try sample 
 
 ## Review a drawing set
 
-1. Check page order. Sheet 1 is compared with sheet 1, even if pages were inserted or reordered. Load A and B. Choose All, a range such as 1-3 or a list such as 1,4.
+1. Load A and B. Open **Sheet matching** and verify the proposed drawing numbers. Use the dropdowns to correct pairs. Selecting a page already in use swaps the assignments. A-only rows mean removed sheets and unused B pages appear as additions. Confirm uncertain matches before comparing. The **Rows** box selects table rows, including additions, using All, 1-3 or 1,4.
 2. Start with **High** detail, sensitivity 6 and **Auto**. **Page** preserves identical plot positions. Check the **Overlay** for doubled lines. Teal indicates previous-only ink and red indicates revised-only ink.
-3. For misalignment, set three well-separated, non-collinear matching anchors on page one. **Manual** applies the same relative transform to every sheet. Use **Select compare window** to limit review to one relative area across the set. Only ignore red and orange markup if those colors cannot carry design information.
+3. For misalignment, set three well-separated, non-collinear matching anchors on the first paired row. **Manual** applies the same relative transform to every sheet. Use **Select compare window** to limit review to one relative area across the set. Only ignore red and orange markup if those colors cannot carry design information.
 4. Use **Next** and **Previous** to inspect the same location in each PDF. Confirm the source drawings, choose a decision and add a short note. Check possible alignment drift against the full sheet.
-5. Export before leaving. **Print review** includes decisions, notes and paired crops for up to 100 regions. Choose Save as PDF in the print dialog. **Review CSV** includes region coordinates in rendered pixels, settings and candidate text tags. **Marked PDF** exports the drawing visuals or the overlay. It omits decisions. Edits live in memory only.
+5. Give related regions the same issue ID on a sheet. **Print issues** creates a register with paired detail views, source pages, region references, decisions and notes. Choose Save as PDF in the print dialog. **Issue CSV** provides the same groups in a spreadsheet. Both omit flags marked Noise or lacking an ID. An ID alone will include an unreviewed flag. Read the decisions and check the excluded count before handoff.
+6. Keep **Review CSV** as the full record of regions, including notes, decisions, coordinates in rendered pixels, settings and candidate text tags. **Print review** provides paired crops per region. Print limits are 100 issues or 100 regions per report. **Marked PDF** exports the drawing visuals or overlay with a source reference strip, without the decisions.
+
+## Resume a review
+
+**Save notes** downloads a local JSON file with notes, references, decisions, settings and page pairs. Save it before changing PDFs or closing the tab. Nothing is autosaved. Keep it private along with the original PDFs. The JSON contains no PDF bytes.
+
+Reopen the offline HTML or an HTTPS deployment, load both identical files in the same order, recreate the pairings and settings, then compare. Choose **Restore notes** and select the JSON file. A SHA-256 check covers both originals, comparison settings, pairings, alignment and region geometry. A changed file or different rendering can prevent a match. A mismatch leaves the current notes intact. Keep the CSV as a readable backup. The check verifies compatibility, not the author of the notes.
+
+## What sheet matching can infer
+
+Each page is checked for an explicit PDF label resembling a drawing number, then for a single unambiguous number in its selectable text. Examples include E-201, A101 and M-102.1. An ID must occur on exactly one page in each set to pair automatically. Duplicate IDs and ambiguous references are left unresolved. A lone cross-reference can be mistaken for a drawing number. Check all pairs. If neither set supplies IDs the initial proposal uses page order. Single-page inputs default to comparing the one pair. Manual assignments override the suggestions.
+
+For a reviewed handoff, record related flags under IDs such as R01 and R02, add a note to explain each finding, and retain the unfiltered CSV. The issue reference is case-insensitive. Grouped rows preserve the underlying region numbers and all distinct review decisions. Reviewers decide whether findings belong together. Save both exports before closing the file.
 
 ## Limits
 
@@ -24,9 +37,9 @@ No DWG object matching or OCR is performed. Text tag extraction is approximate, 
 
 ## Verification
 
-Run `node engine.test.js` to exercise the same detector loaded by the browser. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid page ranges and CSV quoting.
+Run `node engine.test.js` to exercise the same detector loaded by the browser. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid row ranges, sheet matching, ambiguous IDs, manual swaps, grouped issues and CSV quoting.
 
-For the optional end-to-end check, build the HTML, make `playwright-core@1.66.0` available to Node, then run `BROWSER=/path/to/chromium node browser.test.cjs`. Pass the HTML path as the first argument for a custom output location. The test uses an isolated offline context, opens the sample, navigates, checks exports, replaces the PDFs and verifies identical, added and removed sheets.
+For the optional end-to-end check, build the HTML, make `playwright-core@1.66.0` available to Node, then run `BROWSER=/path/to/chromium node browser.test.cjs`. Pass the HTML path as the first argument for a custom output location. The isolated offline test checks navigation, identical, added, reordered and removed sheets, source references, grouped reports, sample reload, note recovery and mismatch rejection.
 
 ## Pilot evaluation
 
