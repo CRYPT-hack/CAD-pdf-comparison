@@ -1,4 +1,9 @@
 const { test } = require("node:test");
+const {
+  registerIssues,
+  readRegisterField,
+  registerRuns,
+} = require("./register.js");
 const assert = require("node:assert/strict");
 const {
   longLineMask,
@@ -165,4 +170,60 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
       /Invalid/,
     );
   }
+});
+test("register field respects page order, line order, edge and rotation", () => {
+  const box = { x: 0.1, y: 0.2, w: 0.5, h: 0.5 },
+    a = { s: "34", l: 0.3, r: 0.4, t: 0.31, b: 0.38 },
+    b = { s: "ID", l: 0.18, r: 0.25, t: 0.3, b: 0.37 };
+  assert.deepEqual(
+    readRegisterField(
+      [
+        a,
+        b,
+        { ...a, s: "P01", t: 0.5, b: 0.6 },
+        { ...b, s: "not here", l: 0.8, r: 0.9 },
+      ],
+      box,
+    ),
+    { value: "ID 34 P01", clipped: false },
+  );
+  assert.equal(readRegisterField([{ ...a, r: 0.65 }], box).clipped, true);
+  assert.equal(readRegisterField([{ ...a, rotated: true }], box).clipped, true);
+  assert.equal(readRegisterField([], box).value, "");
+});
+test("register exceptions distinguish editions, sides and unreadable pages", () => {
+  const row = (side, values) => ({
+    side,
+    values,
+    clipped: [],
+    changed: new Set(),
+  });
+  const rows = [
+    row("A", ["X-01", "01"]),
+    row("A", ["x-01 ", "02"]),
+    row("B", ["X-01", "01"]),
+    { ...row("B", ["", ""]), error: "No selectable text" },
+  ];
+  assert.deepEqual(registerIssues(rows, [0, 1]), [
+    ["Repeated ID"],
+    ["Repeated ID"],
+    [],
+    ["No selectable text", "Missing value"],
+  ]);
+  rows[0].clipped[1] = true;
+  assert.deepEqual(registerIssues(rows, [1])[0], ["Check box edge"]);
+  rows[0].changed.add(1);
+  assert.deepEqual(registerIssues(rows, [1])[0], []);
+});
+test("PDF text coordinates account for scaled viewports and flipped page Y", () => {
+  const page = { getViewport: () => ({ width: 400, height: 200, scale: 2 }) };
+  const runs = registerRuns(
+    page,
+    { items: [{ str: " 001 ", width: 20 }, { str: " " }] },
+    { transform: () => [20, 0, 0, -20, 200, 150] },
+  );
+  assert.deepEqual(runs, {
+    aspect: 2,
+    runs: [{ s: "001", l: 0.5, r: 0.6, t: 0.65, b: 0.75, rotated: false }],
+  });
 });

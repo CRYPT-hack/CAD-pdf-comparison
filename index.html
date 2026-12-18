@@ -6,6 +6,7 @@
     <title>Redline Review — drawing revision comparison</title>
 
     <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <style>
       :root {
         --ink: #15212b;
@@ -947,6 +948,191 @@
       .issueSheet .basis {
         border-top: 1pt solid #2f4d5c;
       }
+      .registerIntro,
+      .regBar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .registerIntro {
+        border: 1px solid #bbd9dc;
+        background: #f1fafa;
+        padding: 10px 14px;
+        border-radius: 8px;
+        margin: 14px 0;
+      }
+      .registerIntro small {
+        display: block;
+        color: #46616b;
+      }
+      .button.regMain {
+        background: #046974;
+        color: white;
+        box-shadow: none;
+      }
+      #register {
+        width: min(1210px, 96vw);
+        border: 0;
+        padding: 0;
+        max-height: 94vh;
+        color: var(--ink);
+        border-radius: 12px;
+      }
+      #register::backdrop {
+        background: #0a2237a8;
+      }
+      #register .regBar {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      #register .button:not(.regMain) {
+        background: #edf2f4;
+      }
+      #register h2 {
+        margin: 0;
+        font-size: 19px;
+      }
+      #register p {
+        margin: 0;
+        color: #566d7c;
+        font-size: 13px;
+      }
+      #register [hidden] {
+        display: none;
+      }
+      #register button:focus-visible {
+        outline: 3px solid var(--blue);
+      }
+      #regStatus {
+        padding: 10px 16px;
+        color: #164350;
+        background: #e3f3f3;
+        font-size: 13px;
+      }
+      #regStatus.warn {
+        color: #83410b;
+        background: #fff0e3;
+      }
+      #regView {
+        position: relative;
+        line-height: 0;
+        touch-action: none;
+        cursor: crosshair;
+        user-select: none;
+      }
+      #regView canvas {
+        width: 100%;
+        height: auto;
+      }
+      .regBox {
+        position: absolute;
+        border: 2px solid #01817e;
+        background: #00a2a11a;
+        pointer-events: none;
+      }
+      .regBox.picked {
+        border-color: #c35012;
+        background: #f3882221;
+      }
+      #regStage {
+        overflow: auto;
+        max-height: 50vh;
+        background: #eff3f6;
+      }
+      #regFields {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        flex: 1;
+      }
+      #register #regFields button[aria-pressed="true"] {
+        background: #14384b;
+        color: white;
+      }
+      #regFields .button {
+        font: 600 12px system-ui;
+        white-space: nowrap;
+      }
+      #regGrid {
+        max-height: max(180px, calc(94vh - 27vh - 326px));
+        overflow: auto;
+      }
+      #regWork:has(#regOut:not([hidden])) #regStage {
+        max-height: 27vh;
+      }
+      #regGrid td:first-child {
+        white-space: nowrap;
+      }
+      #regGrid table {
+        border-collapse: collapse;
+        text-align: left;
+        width: 100%;
+        font-size: 12px;
+      }
+      #regGrid th {
+        position: sticky;
+        top: 0;
+        background: #163749;
+        color: white;
+        padding: 8px;
+        z-index: 1;
+      }
+      #regGrid td {
+        padding: 4px 7px;
+        border-bottom: 1px solid #dee8ee;
+      }
+      #regGrid tr.active {
+        background: #dff3f1;
+      }
+      #regGrid input {
+        width: 100%;
+        min-width: 92px;
+        max-width: 340px;
+        border: 1px solid transparent;
+        background: #ffffffa1;
+        padding: 7px;
+        color: #173d52;
+        font: 13px system-ui;
+      }
+      #regGrid input:hover,
+      #regGrid input:focus {
+        border-color: #228a91;
+      }
+      #regGrid input.blank {
+        border-color: #ca732e;
+        background: #fff6e7;
+      }
+      #regGrid .button {
+        padding: 6px;
+      }
+      #regGrid td:last-child {
+        min-width: 140px;
+      }
+      #regGrid td.error {
+        color: #9e381d;
+      }
+      #regGrid td:nth-child(2) {
+        min-width: 145px;
+        max-width: 220px;
+        overflow-wrap: anywhere;
+      }
+      #regPage {
+        max-width: 340px;
+        min-width: 90px;
+        flex: 1;
+      }
+      #regName {
+        width: 140px;
+      }
+      #regPage,
+      #regName {
+        border: 1px solid #a7b9c7;
+        border-radius: 5px;
+        background: white;
+        padding: 7px;
+        color: inherit;
+      }
     </style>
   </head>
   <body>
@@ -984,6 +1170,19 @@
             ><small>or click to browse</small
             ><span class="fileinfo" id="infoB"></span
           ></label>
+        </div>
+        <div class="registerIntro">
+          <div>
+            <b>Drawing register</b
+            ><small
+              >Read title blocks from one or more PDFs. Check the values and
+              export to Excel.</small
+            >
+          </div>
+          <span class="spacer"></span
+          ><button class="button regMain" id="openRegister">
+            Build register ↗
+          </button>
         </div>
         <details id="pairing" hidden>
           <summary>
@@ -1243,8 +1442,65 @@
     <div class="modal" id="modal" aria-modal="true" role="dialog">
       <div class="modal-box" id="modalContent"></div>
     </div>
+    <dialog id="register" aria-labelledby="regHeading">
+      <div class="regBar">
+        <div>
+          <h2 id="regHeading">Drawing register</h2>
+          <p>One row per page · Selectable text · Local processing</p>
+        </div>
+        <span class="spacer"></span>
+        <button class="button" id="regUse" hidden>Use loaded PDFs</button>
+        <input
+          id="regFiles"
+          type="file"
+          multiple
+          accept=".pdf,application/pdf"
+          hidden
+        />
+        <button class="button" id="regExample">Try six sheets</button>
+        <button class="button regMain" id="regChoose">Open PDFs</button>
+        <button class="button" id="regClose">Close</button>
+      </div>
+      <div id="regStatus" role="status">
+        Open a set with the same title block on each page, or try the synthetic
+        example.
+      </div>
+      <div id="regWork" hidden>
+        <div class="regBar">
+          <div id="regFields"></div>
+          <input id="regName" aria-label="Selected field name" maxlength="40" />
+          <button class="button" id="regClear">Clear box</button>
+          <button class="button regMain" id="regRun">Read all pages</button>
+        </div>
+        <div class="regBar">
+          <select id="regPage" aria-label="Preview source page"></select>
+          <button id="regZoom" class="button">Zoom in</button>
+          <button id="regSource" class="button" hidden>Sample PDF ↓</button>
+          <p>
+            Pick a field, then drag a box around its value. Leave out the label.
+          </p>
+        </div>
+        <div id="regStage"><div id="regView"></div></div>
+        <div id="regOut" hidden>
+          <div class="regBar">
+            <b id="regCount"></b
+            ><label
+              ><input type="checkbox" id="regFilter" /> Exceptions only</label
+            >
+            <span class="spacer"></span>
+            <button class="button" id="regApply" hidden>
+              Use IDs to match sheets
+            </button>
+            <button class="button" id="regCsv">CSV ↓</button>
+            <button class="button regMain" id="regExcel">Excel ↓</button>
+          </div>
+          <div id="regGrid"></div>
+        </div>
+      </div>
+    </dialog>
     <section id="paper"></section>
     <script src="engine.js"></script>
+    <script src="register.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

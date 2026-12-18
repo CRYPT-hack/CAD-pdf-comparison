@@ -2063,6 +2063,23 @@
         "-redline-review.pdf",
     );
   });
+  installRegister({
+    pdfjsLib,
+    renderPage,
+    normalisedPoint,
+    loaded: () => ({ A: state.A, B: state.B }),
+    applyIds(ids) {
+      if (state.busy || !allowClear()) return false;
+      for (const [side, values] of Object.entries(ids))
+        state[side].ids = values;
+      clearResults();
+      $("results").innerHTML =
+        '<div class="notice empty">Drawing IDs updated. Check the new pairs before comparing.</div>';
+      plan();
+      ready();
+      return true;
+    },
+  });
   $("startSample").onclick = () => $("demo").click();
   $("workspace").inert = false;
   $("startup").hidden = true;

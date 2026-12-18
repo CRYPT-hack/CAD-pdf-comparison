@@ -1,12 +1,24 @@
 # Redline Review
 
-Compare two PDF drawing sets, inspect matching close-ups and hand off a review register. This pilot uses local image processing. No AI account, API key or server is required.
+Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
 ## Try the offline build
 
-Run `python3 build.py` in this directory with Python 3.10 or newer and an internet connection. The builder downloads jsPDF 4.2.1 and PDF.js 6.5.438 from npm, verifies the pinned SHA-512 digests and embeds their scripts and license texts. To build without networking, supply `--cache DIRECTORY` containing those archives named `jspdf.tgz` and `pdfjs-dist.tgz`.
+Run `python3 build.py` in this directory with Python 3.10 or newer and an internet connection. The builder downloads jsPDF 4.2.1, PDF.js 6.5.438 and ExcelJS 4.4.0 from npm, verifies the pinned SHA-512 digests and embeds their scripts and license texts. To build offline, supply `--cache DIRECTORY` containing the archives named `jspdf.tgz`, `pdfjs-dist.tgz` and `exceljs.tgz`.
 
 Open **Redline-Review.html** in a current Chromium browser. Choose **Try sample drawings** to compare two synthetic workshop plans. Look for a removed bench, a new circular fixture and a longer office desk. The single file works offline. The development version in `index.html` still loads its libraries from a CDN and needs the adjacent JavaScript files.
+
+## Build a drawing register
+
+Open **Build register → Try six sheets**. Two sheets have the same BR-103 ID with different revisions, and BR-105 has no revision. Turn on **Exceptions only** to inspect those three rows. Download the example with **Sample PDF**. The set is fictional.
+
+1. Use **Open PDFs** to select a consistent batch, or **Use loaded PDFs** for the current comparison files. There is no need to supply two revisions to make a register.
+2. Choose a field and drag around the value alone. Repeat for up to four fields. Use the name box to adjust column headings. The first box is the drawing identifier used for duplicate checks. Leave out any fields you do not need.
+3. Choose **Read all pages**. The same relative rectangles apply on every page. Click a page or cell to preview the original. Check all rows. Repeated IDs are flagged within each set, including different editions. A repeated ID may be intentional. Keep the original rows.
+4. Edit cells directly. Excel and CSV include every page even with the filter on. Both record changed field names and exceptions. Excel preserves codes such as 01 as text. Import CSV code columns as text to preserve leading zeros. Download before reloading the app or replacing a set. Register edits are separate from comparison notes.
+5. For the loaded A and B files, **Use IDs to match sheets** applies the first column to the pairing table. It resets pairing choices and clears the previous comparison after confirmation. Check the proposed matches. Blank or repeated IDs within a set block this shortcut.
+
+This reads whole runs of selectable text. Split labels, clipped words, rotations, scans and different title block layouts can give incomplete or incorrect results. Aspect ratio changes and missing fields are flagged. A title block can move without changing the page size. Review the source pages even when no rows are flagged. Process each layout separately. No automatic OCR or revision precedence is assumed.
 
 ## Review a drawing set
 
@@ -37,7 +49,7 @@ No DWG object matching or OCR is performed. Text tag extraction is approximate, 
 
 ## Verification
 
-Run `node engine.test.js` to exercise the same detector loaded by the browser. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid row ranges, sheet matching, ambiguous IDs, manual swaps, grouped issues and CSV quoting.
+Run `node engine.test.js` to exercise the detector and register functions. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid row ranges, sheet matching, ambiguous IDs, manual swaps, grouped issues, CSV quoting, field boundaries, coordinate transforms and register exceptions.
 
 For the optional end-to-end check, build the HTML, make `playwright-core@1.66.0` available to Node, then run `BROWSER=/path/to/chromium node browser.test.cjs`. Pass the HTML path as the first argument for a custom output location. The isolated offline test checks navigation, identical, added, reordered and removed sheets, source references, grouped reports, sample reload, note recovery and mismatch rejection.
 

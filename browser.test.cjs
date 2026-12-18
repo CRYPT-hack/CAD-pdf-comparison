@@ -236,6 +236,79 @@ const assert = require("node:assert/strict");
     assert.equal(await p.locator("#paper script").count(), 0);
     assert.match(await p.locator("#paper").textContent(), /<script>test/);
 
+    await p.click("#openRegister");
+    await p.click("#regExample");
+    await p.waitForSelector("#regOut:not([hidden])");
+    assert.equal(await p.innerText("#regCount"), "6 pages · 3 flagged");
+    await p.check("#regFilter");
+    assert.equal(await p.locator("#regGrid tbody tr:visible").count(), 3);
+    assert.equal(await p.inputValue('[aria-label="Row 5 Revision"]'), "");
+    const download = async (id) => {
+      const [d] = await Promise.all([
+        p.waitForEvent("download"),
+        p.click("#" + id),
+      ]);
+      return require("node:fs").readFileSync(await d.path());
+    };
+    const xlsx = await download("regExcel");
+    assert.equal(xlsx.subarray(0, 2).toString(), "PK");
+    await p.fill('[aria-label="Row 5 Revision"]', "=1+2");
+    assert.equal(await p.innerText("#regCount"), "6 pages · 2 flagged");
+    const edits = (await download("regCsv")).toString();
+    assert.match(edits, /"'=1\+2","MX-24","Revision"/);
+    assert.equal(edits.split("\r\n").length, 7);
+    const example = await download("regSource");
+    await p.setInputFiles(
+      "#regFiles",
+      ["First.pdf", "Second.pdf"].map((name) => ({
+        name,
+        mimeType: "application/pdf",
+        buffer: example,
+      })),
+    );
+    await p.waitForSelector("#regWork:not([inert]) #regView canvas");
+    await p
+      .locator("#regStage")
+      .evaluate((e) => (e.scrollTop = e.scrollHeight));
+    const rect = await p.locator("#regView canvas").boundingBox();
+    await p.mouse.move(
+      rect.x + (rect.width * 15) / 297,
+      rect.y + (rect.height * 175) / 210,
+    );
+    await p.mouse.down();
+    await p.mouse.move(
+      rect.x + (rect.width * 71) / 297,
+      rect.y + (rect.height * 190) / 210,
+      { steps: 5 },
+    );
+    await p.mouse.up();
+    await p.click("#regRun");
+    await p.waitForSelector("#regOut:not([hidden])");
+    assert.equal(await p.innerText("#regCount"), "12 pages · 12 flagged");
+    assert.equal(
+      await p.inputValue('[aria-label="Row 12 Drawing no."]'),
+      "BR-106",
+    );
+    await p.click("#regUse");
+    await p.waitForSelector("#regWork:not([inert]) #regView canvas");
+    await p
+      .locator("#regStage")
+      .evaluate((e) => (e.scrollTop = e.scrollHeight));
+    const d = await p.locator("#regView canvas").boundingBox();
+    await p.mouse.move(d.x + d.width * 0.04, d.y + d.height * 0.84);
+    await p.mouse.down();
+    await p.mouse.move(d.x + d.width * 0.55, d.y + d.height * 0.93, {
+      steps: 4,
+    });
+    await p.mouse.up();
+    await p.click("#regRun");
+    await p.waitForSelector("#regOut:not([hidden])");
+    for (const i of [1, 2])
+      await p.fill('[aria-label="Row ' + i + ' Drawing no."]', "WS-01");
+    await p.click("#regApply");
+    assert.equal(await p.isVisible("#register"), false);
+    assert.match(await p.innerText("#mapSummary"), /1 paired/);
+    assert.match(await p.locator("#mapping").textContent(), /WS-01/);
     console.log("Network", net, "Errors", err);
     assert.equal(net.length + err.length, 0);
   } finally {
