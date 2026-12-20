@@ -27,6 +27,7 @@
     currentChange: -1,
   };
 
+  const ribbon = installRibbon({ $, state, changeLocations, navigate });
   const escape = (s) =>
     String(s).replace(
       /[&<>\"]/g,
@@ -42,17 +43,21 @@
       ids = [];
     for (let page = 1; page <= pdf.numPages; page++) {
       let id = drawingId(labels?.[page - 1], []);
-      if (!id) {
-        try {
-          const pdfPage = await pdf.getPage(page);
-          const content = await pdfPage.getTextContent();
-          id = drawingId(
-            "",
-            content.items.map((t) => t.str),
-          );
-        } catch {
-          id = "";
-        }
+      try {
+        const pdfPage = await pdf.getPage(page);
+        const content = await pdfPage.getTextContent();
+        orientSheet(pdfPage, content, pdfjsLib.Util);
+        const runs = registerRuns(pdfPage, content, pdfjsLib.Util).runs;
+        if (!id)
+          id =
+            schematicId(runs) ??
+            indexedSheetId(runs) ??
+            drawingId(
+              "",
+              content.items.map((t) => t.str),
+            );
+      } catch {
+        // Retain a valid PDF page label even if text extraction failed.
       }
       ids.push(id);
     }
@@ -207,7 +212,7 @@
     const n = issueGroups(state.results).length;
     $("issues").disabled = !n;
     $("issuePrint").disabled = !n;
-    $("issues").textContent = "Issue CSV (" + n + ")";
+    $("issues").querySelector("span").textContent = "Issue CSV (" + n + ")";
   }
   $("issues").onclick = () => {
     const rows = [
@@ -243,6 +248,13 @@
     }
     saveRows(rows, "issues");
   };
+  for (const type of REVIEW_TYPES) $("reviewType").add(new Option(type, type));
+  $("reviewType").onchange = (e) => {
+    const active = changeLocations()[state.currentChange];
+    if (!active || state.busy) return;
+    active.box.reviewType = e.target.value;
+    ribbon.update();
+  };
   $("issueRef").oninput = (e) => {
     changeLocations()[state.currentChange].box.ref = e.target.value;
     refreshIssues();
@@ -250,15 +262,24 @@
 
   function ready() {
     // Leave the previous review intact on a failed upload, but prevent edits while replacing it.
-    for (const id of ["setup", "summary", "review", "results", "projects"])
+    for (const id of [
+      "setup",
+      "summary",
+      "stage",
+      "review",
+      "results",
+      "projects",
+    ])
       $(id).inert = state.busy;
     $("demo").disabled = state.busy;
     const ok = state.A && state.B && !state.busy;
     $("compare").disabled = !ok;
     $("anchors").disabled = !ok || !firstPair();
     $("windowBtn").disabled = !ok;
+    ribbon.enable();
   }
   function clearResults() {
+    ribbon.reset();
     $("stale").hidden = true;
     $("review").hidden = true;
     $("crops").replaceChildren();
@@ -282,11 +303,15 @@
     $("statusText").textContent = text;
   }
   function setSegment(id, active, attribute, callback) {
+    for (const b of $(id).querySelectorAll("button"))
+      b.setAttribute("aria-pressed", String(b.classList.contains("active")));
     $(id).addEventListener("click", (e) => {
       const b = e.target.closest("button[" + attribute + "]");
       if (!b) return;
-      for (const x of $(id).querySelectorAll("button"))
+      for (const x of $(id).querySelectorAll("button")) {
         x.classList.toggle("active", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      }
       callback(b.getAttribute(attribute));
     });
   }
@@ -297,6 +322,7 @@
         ({ box }) =>
           box.ref ||
           box.note ||
+          box.reviewType ||
           box.estimateLine ||
           (box.impact && box.impact !== "Pending") ||
           (box.decision && box.decision !== "Unreviewed"),
@@ -374,6 +400,7 @@
       state.busy = false;
       ready();
     }
+    if (state.A && state.B && !demo) ribbon.select("compare");
     if (demo) {
       activateAlign("page");
       document.querySelector('[data-quality="standard"]').click();
@@ -468,11 +495,11 @@
 
   async function renderPage(pdf, pageNo, target) {
     const page = await pdf.getPage(pageNo),
-      base = page.getViewport({ scale: 1 });
+      base = drawingViewport(page, 1);
     let scale = target / base.width;
     if (base.width * base.height * scale * scale > MAX_PIXELS)
       scale = Math.sqrt(MAX_PIXELS / (base.width * base.height));
-    const viewport = page.getViewport({ scale }),
+    const viewport = drawingViewport(page, scale),
       canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
@@ -480,7 +507,14 @@
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    return { canvas, scale, pageWidth: base.width, pageHeight: base.height };
+    return {
+      canvas,
+      scale,
+      page,
+      turn: (viewport.rotation - page.rotate + 360) % 360,
+      pageWidth: base.width,
+      pageHeight: base.height,
+    };
   }
   function pad(canvas, w, h) {
     if (canvas.width === w && canvas.height === h) return canvas;
@@ -534,10 +568,10 @@
       }
     return out;
   }
-  function inkMask(p, w, h, ignoreColour) {
+  function inkMask(p, w, h, ignoreColour, paperCut) {
     const out = new Uint8Array(w * h),
       coloured = new Uint8Array(w * h),
-      cut = 186 + +$("sensitivity").value * 5;
+      cut = paperCut ?? 186 + +$("sensitivity").value * 5;
     for (let n = 0, i = 0; n < out.length; n++, i += 4) {
       if (ignoreColour && markupPixel(p, i)) coloured[n] = 1;
       else if (luminance(p, i) < cut) out[n] = 1;
@@ -818,7 +852,12 @@
   }
   function tagLike(s) {
     return (
-      s.length >= 3 &&
+      !stampKind(s) &&
+      !dimensionField(s) &&
+      !componentValue(s) &&
+      !/^(?:REV(?:ISION)?[.:]|FILE:|KICAD E\.D\.A\.)/i.test(s) &&
+      s.split(/\s+/).length <= 5 &&
+      s.length >= 2 &&
       s.length <= 52 &&
       /[A-Z]/.test(s) &&
       /\d/.test(s) &&
@@ -828,22 +867,20 @@
   async function textItems(pdf, pageNo, render) {
     const page = await pdf.getPage(pageNo);
     try {
-      const content = await page.getTextContent(),
-        out = [];
-      for (const item of content.items) {
-        const text = normalText(item.str || "");
-        if (!tagLike(text)) continue;
-        const t = item.transform,
-          h = Math.max(3, Math.hypot(t[2], t[3]) * render.scale);
-        out.push({
-          text,
-          x: t[4] * render.scale,
-          y: (render.pageHeight - t[5]) * render.scale - h,
-          w: Math.max(1, item.width * render.scale),
-          h,
-        });
-      }
-      return out;
+      const content = await page.getTextContent();
+      return registerRuns(page, content, pdfjsLib.Util)
+        .runs.filter(
+          (r) =>
+            r.s.length <= 80 ||
+            (r.s.length <= 320 && /\b(?:ASTM|ISO|AASHTO)\b/i.test(r.s)),
+        )
+        .map((r) => ({
+          text: r.s.replace(/\s+/g, " ").trim(),
+          x: r.l * render.canvas.width,
+          y: r.t * render.canvas.height,
+          w: (r.r - r.l) * render.canvas.width,
+          h: (r.b - r.t) * render.canvas.height,
+        }));
     } catch (_) {
       return [];
     }
@@ -853,11 +890,8 @@
       (b) => x + w >= b.x && x <= b.x + b.w && y + h >= b.y && y <= b.y + b.h,
     );
   }
-  function tagChanges(a, b, changes, m) {
-    const inv = inverse(m);
-    if (!inv) return { add: [], remove: [], available: false };
-    const movedB = b.map((t) => ({ ...t, ...point(inv, t.x, t.y) })),
-      used = new Uint8Array(a.length),
+  function tagChanges(a, movedB, changes) {
+    const used = new Uint8Array(a.length),
       add = [],
       remove = [];
     for (const t of movedB) {
@@ -865,35 +899,123 @@
       let found = -1,
         best = 1e9;
       for (let i = 0; i < a.length; i++) {
-        if (used[i] || a[i].text !== t.text) continue;
+        if (
+          used[i] ||
+          a[i].text !== t.text ||
+          !hits(changes, a[i].x, a[i].y, a[i].w, a[i].h)
+        )
+          continue;
         const d = Math.hypot(a[i].x - t.x, a[i].y - t.y);
         if (d < best) {
           best = d;
           found = i;
         }
       }
-      if (found >= 0 && best < Math.max(32, t.h * 4)) used[found] = 1;
+      if (found >= 0 && best < Math.max(3, t.h * 0.6)) used[found] = 1;
       else add.push(t.text);
     }
     for (let i = 0; i < a.length; i++)
       if (!used[i] && hits(changes, a[i].x, a[i].y, a[i].w, a[i].h))
         remove.push(a[i].text);
     return {
-      add: [...new Set(add)].sort(),
-      remove: [...new Set(remove)].sort(),
-      available: a.length || b.length,
+      add: add.sort(),
+      remove: remove.sort(),
+      available: a.length || movedB.length,
     };
   }
 
-  async function analysePair(ra, rb, options) {
+  // Re-render the source vectors, rather than enlarging the earlier image.
+  // Never drop a region or decide its review status when detail is inconclusive.
+  async function recheckFineMarks(changes, ra, rb, matrix, options) {
+    if (state.quality !== "standard" || options.roi || options.sensitivity < 6)
+      return;
+    const candidates = changes.filter(
+      (box) => box.suggestion === "Uncertain" && box.pixels < 5 && !box.drift,
+    );
+    if (!candidates.length || candidates.length > 12) return;
+    const inv = inverse(matrix);
+    for (const box of candidates) {
+      const pad = 10,
+        w = 2 * box.w + 2 * pad,
+        h = 2 * box.h + 2 * pad;
+      if (w * h > 65536) continue;
+      async function render(source, m) {
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const viewport = drawingViewport(source.page, 2 * source.scale);
+        const transform = [
+          m.a,
+          m.b,
+          m.c,
+          m.d,
+          2 * (m.e - box.x) + pad,
+          2 * (m.f - box.y) + pad,
+        ];
+        await source.page.render({
+          canvasContext: ctx,
+          viewport,
+          transform,
+          background: "white",
+        }).promise;
+        return inkMask(pixels(canvas), w, h, options.ignoreMarkup);
+      }
+      try {
+        const [a, b] = await Promise.all([
+          render(ra, ident()),
+          render(rb, inv),
+        ]);
+        const fine = compareInk(
+          a,
+          b,
+          longLineMask(a, w, h),
+          longLineMask(b, w, h),
+          w,
+          h,
+          null,
+          6,
+        );
+        let old = 0,
+          added = 0;
+        for (let y = pad; y < h - pad; y++)
+          for (let x = pad; x < w - pad; x++) {
+            old += fine.oldOnly[y * w + x];
+            added += fine.newOnly[y * w + x];
+          }
+        if (old + added >= 8 && (old === 0 || added === 0)) {
+          box.suggestion = old ? "Removed ink" : "Added ink";
+          box.evidence =
+            "2× detail check · " +
+            old +
+            " removed · " +
+            added +
+            " added pixels";
+        }
+      } catch {
+        box.evidence += " · Detail check unavailable";
+      }
+    }
+  }
+
+  async function analysePair(ra, rb, options, before, rawB) {
     const w = Math.max(ra.canvas.width, rb.canvas.width),
       h = Math.max(ra.canvas.height, rb.canvas.height),
       a = pad(ra.canvas, w, h),
       b = pad(rb.canvas, w, h),
       pa = pixels(a),
       pb = pixels(b),
-      maskA = inkMask(pa, w, h, options.ignoreMarkup),
-      maskB = inkMask(pb, w, h, options.ignoreMarkup),
+      scan =
+        options.alignment === "auto" &&
+        !options.roi &&
+        !before.length &&
+        !rawB.length,
+      paperCut =
+        scan && options.sensitivity < 8 && !options.ignoreMarkup
+          ? scanPaperCut(pa, pb, options.sensitivity)
+          : undefined,
+      maskA = inkMask(pa, w, h, options.ignoreMarkup, paperCut),
+      maskB = inkMask(pb, w, h, options.ignoreMarkup, paperCut),
       lineA = longLineMask(maskA, w, h),
       lineB = longLineMask(maskB, w, h),
       anchorA = withoutMask(maskA, lineA),
@@ -914,11 +1036,22 @@
       );
     else if (options.alignment === "manual") {
       matrix = affineFromAnchors(state.anchors, w, h);
-      if (!matrix)
-        throw new Error("Manual alignment needs three valid point pairs.");
+      if (!matrix || !inverse(matrix))
+        throw new Error("Choose three non-collinear points on each drawing.");
+    }
+    if (scan) {
+      matrix = scanAlignment(maskA, maskB, w, h, matrix) || matrix;
+      if (paperCut) matrix.paperCut = paperCut;
     }
     const aligned = warp(b, w, h, matrix),
-      maskAligned = inkMask(pixels(aligned), w, h, options.ignoreMarkup),
+      alignedPixels = pixels(aligned),
+      maskAligned = inkMask(
+        alignedPixels,
+        w,
+        h,
+        options.ignoreMarkup,
+        paperCut,
+      ),
       lineAligned = longLineMask(maskAligned, w, h),
       comparison = compareInk(
         maskA,
@@ -929,9 +1062,33 @@
         h,
         options.roi,
         options.sensitivity,
+        state.quality === "standard",
       ),
-      changes = flagDrift(changesFromMask(comparison.all, w, h), w, h),
-      marked = markupCanvas(aligned, changes, options.dimmer),
+      after = alignedText(rawB, inverse(matrix));
+    if (matrix.angle && !options.ignoreMarkup && options.sensitivity < 8) {
+      matrix.softEdges = reconcileScanEdges(
+        comparison,
+        gray(pa, w, h, false),
+        gray(alignedPixels, w, h, false),
+        w,
+        h,
+        options.sensitivity,
+        paperCut,
+      );
+    }
+    const changes = classifyRegions({
+      boxes: flagDrift(changesFromMask(comparison.all, w, h), w, h),
+      before,
+      after,
+      a: maskA,
+      b: maskAligned,
+      comparison,
+      w,
+      h,
+      roi: options.roi,
+    });
+    await recheckFineMarks(changes, ra, rb, matrix, options);
+    const marked = markupCanvas(aligned, changes, options.dimmer),
       overlay = overlayCanvas(
         a,
         aligned,
@@ -951,7 +1108,7 @@
       overlay,
       matrix,
       changes,
-      comparison,
+      after,
     };
   }
   function matrixNote(m) {
@@ -961,7 +1118,14 @@
       ((Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) / 2) *
       100
     ).toFixed(2);
-    return "AUTO ALIGN · " + scale + "% SCALE";
+    return (
+      "AUTO ALIGN · " +
+      scale +
+      "% SCALE" +
+      (m.angle ? " · SCAN SKEW " + m.angle.toFixed(2) + "°" : "") +
+      (m.paperCut ? " · TINTED PAPER" : "") +
+      (m.softEdges ? " · " + m.softEdges + " SOFT EDGE PX" : "")
+    );
   }
 
   async function compare() {
@@ -1036,10 +1200,16 @@
               textItems(state.A.pdf, pageA, ra),
               textItems(state.B.pdf, pageB, rb),
             ]),
-            analysis = await analysePair(ra, rb, options),
-            tags = tagChanges(textA, textB, analysis.changes, analysis.matrix);
+            analysis = await analysePair(ra, rb, options, textA, textB),
+            asTags = (runs) =>
+              runs
+                .map((t) => ({ ...t, text: normalText(t.text) }))
+                .filter((t) => tagLike(t.text)),
+            tagsA = asTags(textA),
+            tagsB = asTags(analysis.after),
+            tags = tagChanges(tagsA, tagsB, analysis.changes);
           for (const box of analysis.changes)
-            box.tags = tagChanges(textA, textB, [box], analysis.matrix);
+            box.tags = tagChanges(tagsA, tagsB, [box]);
           results.push({
             page,
             ...row,
@@ -1047,6 +1217,12 @@
             w: analysis.w,
             h: analysis.h,
             matrix: analysis.matrix,
+            orientation: [
+              ra.turn && "A +" + ra.turn + "°",
+              rb.turn && "B +" + rb.turn + "°",
+            ]
+              .filter(Boolean)
+              .join(" · "),
             changes: analysis.changes,
             tags,
             imgA: analysis.a.toDataURL("image/jpeg", 0.9),
@@ -1072,7 +1248,16 @@
             w: c.width,
             h: c.height,
             matrix: ident(),
-            changes: [{ x: 8, y: 8, w: c.width - 16, h: c.height - 16 }],
+            changes: [
+              {
+                suggestion: "Sheet added",
+                evidence: "Only in the revised set. Verify pairing.",
+                x: 8,
+                y: 8,
+                w: c.width - 16,
+                h: c.height - 16,
+              },
+            ],
             tags: null,
             imgA: null,
             imgB: c.toDataURL("image/jpeg", 0.9),
@@ -1093,7 +1278,14 @@
             h: r.canvas.height,
             matrix: ident(),
             changes: [
-              { x: 8, y: 8, w: r.canvas.width - 16, h: r.canvas.height - 16 },
+              {
+                suggestion: "Sheet removed",
+                evidence: "Only in the previous set. Verify pairing.",
+                x: 8,
+                y: 8,
+                w: r.canvas.width - 16,
+                h: r.canvas.height - 16,
+              },
             ],
             tags: null,
             imgA: r.canvas.toDataURL("image/jpeg", 0.9),
@@ -1124,8 +1316,9 @@
       const count = changeLocations().length;
       $("previous").disabled = !count;
       $("next").disabled = !count;
+      $("pairing").open = false;
+      ribbon.select("review");
       if (count) navigate(1);
-      else $("summary").scrollIntoView({ block: "center" });
     } catch (err) {
       console.error(err);
       $("results").innerHTML =
@@ -1164,6 +1357,8 @@
         : "") +
       (added ? " · <b>" + added + " ADDED</b>" : "") +
       (removed ? " · <b>" + removed + " REMOVED</b>" : "");
+    if (r.some((item) => item.matrix.angle || item.matrix.paperCut))
+      words += " · SCAN CORRECTION · VERIFY OVERLAY";
     if (state.roi) words += " · WINDOW ACTIVE";
     $("summaryText").innerHTML = words;
     $("summary").classList.add("show");
@@ -1174,7 +1369,11 @@
       caption +
       "</figcaption>" +
       (src
-        ? '<img class="drawing" src="' + src + '" alt="' + alt + '">'
+        ? '<div class="drawingFrame"><img class="drawing" role="button" tabindex="0" src="' +
+          src +
+          '" alt="' +
+          alt +
+          '"></div>'
         : '<div class="notice empty">Not present in this revision</div>') +
       "</figure>"
     );
@@ -1203,7 +1402,7 @@
       rows(tags.add, "added", "+") +
       "</div><div>" +
       rows(tags.remove, "removed", "−") +
-      "</div></div><p>Only tag-like text located inside a flagged region is listed. Short raw PDF fragments and general headings are excluded.</p></section>"
+      "</div></div><p>Repeated tags count separately. Verify the locations against both drawings.</p></section>"
     );
   }
   function renderResults() {
@@ -1273,6 +1472,7 @@
           label +
           '</span><span class="shift">' +
           matrixNote(item.matrix) +
+          (item.orientation ? " · " + escape(item.orientation) : "") +
           "</span></div>" +
           body +
           register(item.tags) +
@@ -1282,6 +1482,7 @@
     $("results").innerHTML =
       out.join("") ||
       '<div class="notice empty">No regions flagged in this range. Enable “Show sheets without flags” to inspect every page.</div>';
+    ribbon.sheets();
   }
   function changeLocations() {
     if (!state.results) return [];
@@ -1367,16 +1568,18 @@
     $("review").hidden = false;
     count();
     $("crops").innerHTML = crop(item, box);
+    $("reviewType").value = box.reviewType || "";
+    $("suggestion").textContent = box.suggestion;
+    $("evidence").textContent = box.evidence;
+    $("classification").classList.toggle(
+      "caution",
+      box.drift || box.suggestion === "Uncertain",
+    );
     $("decision").value = box.decision || "Unreviewed";
     $("note").value = box.note || "";
     $("issueRef").value = box.ref || "";
     showPricing($, box);
-    $("full").href = "#sheet-" + item.page;
-    document
-      .querySelectorAll(".card.focus")
-      .forEach((el) => el.classList.remove("focus"));
-    $("sheet-" + item.page)?.classList.add("focus");
-    $("summary").scrollIntoView({ block: "start" });
+    ribbon.display(item);
   }
   $("decision").onchange = (e) => {
     const b = changeLocations()[state.currentChange].box;
@@ -1384,6 +1587,7 @@
     showPricing($, b);
     refreshIssues();
     count();
+    ribbon.update();
   };
   window.addEventListener("beforeunload", (e) => {
     if (
@@ -1391,6 +1595,7 @@
         ({ box }) =>
           box.ref ||
           box.note ||
+          box.reviewType ||
           box.estimateLine ||
           (box.impact && box.impact !== "Pending") ||
           (box.decision && box.decision !== "Unreviewed"),
@@ -1467,7 +1672,7 @@
     const included = groups.reduce((n, g) => n + g.regions.length, 0);
     $("workspace").inert = true;
     $("demo").disabled = true;
-    $("issuePrint").textContent = "Preparing…";
+    $("issuePrint").querySelector("span").textContent = "Preparing…";
     try {
       paper.className = "issueSheet";
       paper.innerHTML =
@@ -1547,7 +1752,7 @@
     } finally {
       $("workspace").inert = false;
       $("demo").disabled = false;
-      $("issuePrint").textContent = "Print issues";
+      $("issuePrint").querySelector("span").textContent = "Print issues";
     }
   };
   // Do not store document bytes in the checkpoint or write into browser storage.
@@ -1620,7 +1825,7 @@
         try {
           saved = JSON.parse(await file.text());
         } catch {
-          throw Error("Choose a valid Redline Review checkpoint.");
+          throw Error("Choose a valid Readline Review checkpoint.");
         }
         const entries = validatedEntries(saved, key, flags.length);
         if (!allowClear()) {
@@ -1657,7 +1862,7 @@
       return;
     }
     paper.innerHTML =
-      "<h1>Redline Review &nbsp; / &nbsp; Change register</h1><p>" +
+      "<h1>Readline Review &nbsp; / &nbsp; Change register</h1><p>" +
       escape(state.A.file.name) +
       " → " +
       escape(state.B.file.name) +
@@ -1676,7 +1881,13 @@
             (row.box.ref ? " · " + escape(row.box.ref) : "") +
             " &nbsp; / &nbsp; " +
             escape(row.box.decision || "Unreviewed") +
-            '</h2><div class="pair">' +
+            "</h2><p>Suggested · " +
+            escape(row.box.suggestion) +
+            " · " +
+            escape(row.box.evidence) +
+            "<br>Reviewer · " +
+            escape(row.box.reviewType || "Unclassified") +
+            '</p><div class="pair">' +
             crop(row.item, row.box) +
             "</div><p>" +
             escape(row.box.note || "") +
@@ -1722,9 +1933,17 @@
         "Estimate status",
         "Estimate line or reason",
         "Pricing gap",
+        "Suggested change",
+        "Evidence",
+        "Reviewer classification",
       ],
     ];
     for (const item of state.results) {
+      const settings =
+        state.settings +
+        (item.matrix.angle || item.matrix.paperCut
+          ? " · " + matrixNote(item.matrix)
+          : "");
       const prefix = [
         state.A.file.name,
         state.B.file.name,
@@ -1739,7 +1958,8 @@
         rows.push([
           ...prefix,
           ...Array(11).fill(""),
-          state.settings,
+          settings,
+          ...Array(3).fill(""),
           "",
           "",
           "",
@@ -1758,10 +1978,13 @@
           b.h,
           b.tags?.add.join(" | "),
           b.tags?.remove.join(" | "),
-          state.settings,
+          settings,
           b.decision === "Confirmed" ? b.impact || "Pending" : "",
           b.decision === "Confirmed" ? b.estimateLine : "",
           b.decision === "Confirmed" ? (pricingGap(b) ? "Yes" : "No") : "",
+          b.suggestion,
+          b.evidence,
+          b.reviewType || "",
         ]),
       );
     }
@@ -1812,15 +2035,22 @@
       pending: null,
       preview: null,
     };
+    state.modal.trigger = document.activeElement;
     $("modal").classList.add("show");
+    $("workspace").inert = true;
+    $("modal").focus();
+    const request = state.modal;
     $("modalContent").innerHTML =
       '<div class="modal-head"><div><h2>Manual alignment — three matching points</h2><p>Use stable drawing geometry: border intersections, terminal corners, or grid intersections. Do not use a revision cloud, text, or page edge.</p></div><span class="spacer"></span><button class="button" id="closeModal">Close</button></div><div class="modal-body"><div class="notice warn">Loading the first paired sheet…</div></div>';
     try {
-      state.modal.preview = await previewData();
+      const preview = await previewData();
+      if (state.modal !== request) return;
+      request.preview = preview;
       renderAnchorModal();
     } catch (err) {
+      if (state.modal !== request) return;
       $("modalContent").querySelector(".modal-body").innerHTML =
-        '<div class="notice warn">Could not render a preview: ' +
+        '<button class="button" id="cancelPreview">Close preview</button><div class="notice warn">Could not render a preview: ' +
         escape(err.message || err) +
         "</div>";
     }
@@ -1894,10 +2124,21 @@
     };
   }
   function closeModal() {
+    if (!state.modal) return;
+    const trigger = state.modal.trigger;
     state.modal = null;
+    $("workspace").inert = false;
+    trigger?.focus();
     $("modal").classList.remove("show");
     $("modalContent").innerHTML = "";
   }
+  $("modal").addEventListener("click", (e) => {
+    if (
+      e.target === $("modal") ||
+      ["closeModal", "cancelPreview"].includes(e.target.id)
+    )
+      closeModal();
+  });
   $("anchors").addEventListener("click", openAnchors);
 
   async function openWindow() {
@@ -1908,17 +2149,24 @@
       draft: state.roi ? { ...state.roi } : null,
       start: null,
     };
+    state.modal.trigger = document.activeElement;
     $("modal").classList.add("show");
+    $("workspace").inert = true;
+    $("modal").focus();
+    const request = state.modal;
     $("modalContent").innerHTML =
       '<div class="modal-head"><div><h2>Select compare window</h2><p>Drag over the drawing area you want to compare. Areas outside this window, such as a title block, are ignored.</p></div></div><div class="modal-body"><div class="notice warn">Loading the first paired sheet…</div></div>';
     try {
-      state.modal.preview = (
+      const preview = (
         await renderPage(state.A.pdf, firstPair()?.pageA || 1, 1500)
       ).canvas.toDataURL("image/jpeg", 0.92);
+      if (state.modal !== request) return;
+      request.preview = preview;
       renderWindowModal();
     } catch (err) {
+      if (state.modal !== request) return;
       $("modalContent").querySelector(".modal-body").innerHTML =
-        '<div class="notice warn">Could not render a preview: ' +
+        '<button class="button" id="cancelPreview">Close preview</button><div class="notice warn">Could not render a preview: ' +
         escape(err.message || err) +
         "</div>";
     }
@@ -1997,8 +2245,10 @@
 
   function activateAlign(v) {
     state.alignment = v;
-    for (const b of $("alignment").querySelectorAll("button"))
+    for (const b of $("alignment").querySelectorAll("button")) {
       b.classList.toggle("active", b.dataset.align === v);
+      b.setAttribute("aria-pressed", String(b.dataset.align === v));
+    }
   }
   setSegment("alignment", "active", "data-align", (v) => {
     activateAlign(v);
@@ -2015,11 +2265,21 @@
     $("sensitivityValue").textContent = e.target.value;
   });
 
+  let zoomTrigger;
+  $("results").addEventListener("keydown", (e) => {
+    if (e.target.matches(".drawing") && ["Enter", " "].includes(e.key)) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
   $("results").addEventListener("click", (e) => {
     if (!e.target.classList.contains("drawing")) return;
+    zoomTrigger = document.activeElement;
     $("lightImage").src = e.target.src;
     $("lightImage").classList.remove("full");
     $("lightbox").classList.add("show");
+    $("workspace").inert = true;
+    $("lightbox").focus();
   });
   $("lightImage").addEventListener("click", (e) => {
     e.stopPropagation();
@@ -2028,12 +2288,13 @@
   $("lightbox").addEventListener("click", () => {
     $("lightbox").classList.remove("show");
     $("lightImage").src = "";
+    $("workspace").inert = false;
+    zoomTrigger?.focus();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeModal();
-      $("lightbox").classList.remove("show");
-      $("lightImage").src = "";
+      if ($("lightbox").classList.contains("show")) $("lightbox").click();
     }
   });
 
@@ -2091,6 +2352,7 @@
     );
   });
   installProjects({
+    ribbon,
     $,
     state,
     changeLocations,
@@ -2116,6 +2378,7 @@
         '<div class="notice empty">Drawing IDs updated. Check the new pairs before comparing.</div>';
       plan();
       ready();
+      ribbon.select("compare");
       return true;
     },
   });

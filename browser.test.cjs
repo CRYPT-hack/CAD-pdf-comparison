@@ -33,15 +33,76 @@ const assert = require("node:assert/strict");
     });
     await p.goto(pathToFileURL(process.argv[2] || "Redline-Review.html").href);
     await p.waitForSelector("#workspace:not([inert])");
+    const tab = async (name) => {
+      await p.click("#tab-" + name);
+      assert.equal(
+        await p.getAttribute("#tab-" + name, "aria-selected"),
+        "true",
+      );
+      assert.ok(await p.isVisible("#panel-" + name));
+    };
+    const focused = async () => p.evaluate(() => document.activeElement.id);
+    assert.ok(await p.isDisabled("#compare"));
+    assert.ok(await p.isDisabled("#saveSession"));
+    assert.equal(await p.locator('[role="tab"]').count(), 5);
+    assert.ok(
+      await p.evaluate(() => {
+        const ids = [...document.querySelectorAll("[id]")].map((x) => x.id);
+        return ids.length === new Set(ids).size;
+      }),
+    );
+    await p.focus("#tab-project");
+    await p.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "tab-compare");
+    await p.keyboard.press("End");
+    assert.equal(await focused(), "tab-export");
+    await p.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "tab-project");
+    // Catch overlapping comparisons at the point the first upload begins.
+    await p.evaluate(() => {
+      const start = document.getElementById("startSample");
+      start.addEventListener(
+        "click",
+        () => {
+          document.body.dataset.locked = String(
+            document.getElementById("setup").inert &&
+              document.getElementById("demo").disabled &&
+              document.getElementById("compare").disabled,
+          );
+        },
+        { once: true },
+      );
+    });
     await p.click("#startSample");
+    assert.equal(await p.getAttribute("body", "data-locked"), "true");
     await p.waitForSelector("#review");
     console.log(await p.innerText("#summary"), await p.innerText("#counter"));
     assert.match(await p.innerText("#counter"), /1 of 3/);
+    assert.equal(await p.innerText("#suggestion"), "Removed ink");
+    assert.equal(await p.inputValue("#decision"), "Unreviewed");
     await p.selectOption("#decision", "Confirmed");
     await p.fill("#note", '=10+20, "hello" <script>');
     assert.equal(await p.isVisible("#projects"), false);
+    const drawing = await p.locator("#results .drawing").elementHandle();
+    await p.fill("#issueRef", "L-1");
+    await p.click("#collapseRibbon");
+    assert.ok(await p.isHidden("#ribbon"));
+    await p.click("#collapseRibbon");
+    assert.ok(await p.isVisible("#ribbon"));
+    await tab("project");
+    await tab("compare");
+    await tab("review");
+    await p.click("#full");
+    assert.ok(await p.isVisible("#lightbox"));
+    await p.keyboard.press("Escape");
+    assert.equal(await focused(), "full");
+    await tab("estimate");
+    assert.ok(await drawing.evaluate((el) => el.isConnected));
+    assert.equal(await p.inputValue("#issueRef"), "L-1");
+    assert.equal(await p.inputValue("#note"), '=10+20, "hello" <script>');
     await p.selectOption("#impact", "Priced");
     assert.match(await p.innerText("#pricingStatus"), /missing/);
+    await tab("export");
     await p.click("#showCounts");
     const preview = await p.innerText("#countsPreview");
     const [countsFile] = await Promise.all([
@@ -61,10 +122,19 @@ const assert = require("node:assert/strict");
     assert.ok(Object.values(counts).every(Number.isSafeInteger));
     assert.doesNotMatch(countsText, /hello|A-101|\.pdf/i);
     await p.click("#closeCounts");
+    assert.equal(await focused(), "showCounts");
+    await tab("review");
     await p.click("#nextOpen");
     assert.equal(await p.inputValue("#note"), "");
+    await tab("estimate");
     await p.click("#nextPrice");
     await p.fill("#estimateLine", "Lighting / 24");
+    assert.equal(await p.innerText("#gaps"), "0 pricing gaps");
+    assert.equal(await p.innerText("#toReview"), "2 to review");
+    await p.click("#nextPrice");
+    assert.ok(await p.isVisible("#countsDialog"));
+    await p.click("#closeCounts");
+    await tab("export");
     await p.click("#showCounts");
     const redacted = await p.innerText("#countsPreview");
     assert.doesNotMatch(redacted, /Lighting/);
@@ -93,13 +163,41 @@ const assert = require("node:assert/strict");
     await p.waitForSelector("body[data-ready=ok]");
     assert.match(await p.locator("#paper").textContent(), /Confirmed/);
     assert.equal(await p.locator("#paper script").count(), 0);
+    await p.emulateMedia({ media: "print" });
+    assert.ok(await p.isHidden("#workspace"));
+    assert.ok(await p.isVisible("#paper"));
     const report = await p.pdf({ format: "A4" });
     assert.equal(report.subarray(0, 4).toString(), "%PDF");
+    await p.emulateMedia({ media: "screen" });
+    await tab("compare");
     await p.fill("#pages", "1-9999999999");
     await p.click("#compare");
     assert.equal(await p.isEnabled("#compare"), true);
     assert.equal(await p.inputValue("#decision"), "Confirmed");
     await p.fill("#pages", "1");
+    await p.click("[data-align=manual]");
+    await p.waitForSelector("#anchorA img");
+    for (const [x, y] of [
+      [60, 60],
+      [180, 60],
+      [60, 155],
+    ]) {
+      await p.click("#anchorA", { position: { x, y } });
+      await p.click("#anchorB", { position: { x, y } });
+    }
+    await p.click("#applyAnchors");
+    assert.ok(
+      await p
+        .locator("[data-align=manual]")
+        .evaluate((el) => document.activeElement === el),
+    );
+    await p.click("#windowBtn");
+    await p.keyboard.press("Escape");
+    assert.equal(await focused(), "windowBtn");
+    await p.click("#compare");
+    await p.waitForSelector("#review:not([inert])");
+    assert.match(await p.innerText("#counter"), /1 of 3/);
+    await tab("compare");
     await p.click("[data-align=auto]");
     await p.click("#compare");
     await p.waitForSelector("#review");
@@ -113,6 +211,7 @@ const assert = require("node:assert/strict");
         ["A", a],
         ["B", b],
       ]) {
+        await tab("project");
         await p.evaluate(
           ([key, n]) => {
             const pdf = new window.jspdf.jsPDF();
@@ -145,12 +244,27 @@ const assert = require("node:assert/strict");
         await p.innerText("#infoB"),
       );
       assert.ok((await p.innerText("#summaryText")).includes(expected));
+      if (a !== b)
+        assert.equal(
+          await p.innerText("#suggestion"),
+          a < b ? "Sheet added" : "Sheet removed",
+        );
+      if (a === b) {
+        assert.ok(await p.isDisabled("#full"));
+        await p.check("#showSame");
+        assert.ok(await p.isEnabled("#full"));
+        await p.uncheck("#showSame");
+        await p.click("#nextOpen");
+        assert.ok(await p.isVisible("#countsDialog"));
+        await p.click("#closeCounts");
+      }
     }
     // A sheet moved between revisions and an extra page was inserted first.
     for (const [key, ids] of [
       ["A", ["A-101", "E-201"]],
       ["B", ["S-301", "E-201", "A-101"]],
     ]) {
+      await tab("project");
       await p.evaluate(
         ([key, ids]) => {
           const doc = new window.jspdf.jsPDF();
@@ -194,6 +308,14 @@ const assert = require("node:assert/strict");
       await p.innerText("#summaryText"),
       /0 REGIONS ON MATCHED SHEETS.*1 ADDED/,
     );
+    await p.check("#showSame");
+    assert.equal(await p.locator("#sheetList button").count(), 3);
+    await p.click('#sheetList [data-page="1"]');
+    assert.ok(await p.isVisible("#sheet-1"));
+    assert.ok(await p.isHidden("#review"));
+    await p.uncheck("#showSame");
+    assert.ok(await p.isVisible("#sheet-3"));
+    await tab("export");
     const [csv] = await Promise.all([
       p.waitForEvent("download"),
       p.click("#exportCsv"),
@@ -205,14 +327,63 @@ const assert = require("node:assert/strict");
     assert.ok(allRows[1].includes('"1","A-101","3","A-101","same"'));
     assert.ok(allRows[3].includes('"1","S-301","added"'));
     assert.equal(new Set(allRows.map((r) => r.split('","').length)).size, 1);
+    await tab("compare");
+    await p.click("#pairing summary");
+    await p.click("#byOrder");
+    await tab("review");
+    assert.ok(await p.isVisible("#stale"));
+    await tab("compare");
+    await p.click("#byId");
+    await p.fill("#pages", "3");
+    await p.check("#checkedMap");
+    await p.click("#compare");
+    await p.waitForSelector("#summary.show");
+    assert.equal(await p.innerText("#skipped"), "2 skipped");
+    assert.ok(await p.isHidden("#stale"));
+    await tab("project");
     await p.click("#demo");
     await p.waitForSelector("#review:not([inert])");
     assert.match(await p.innerText("#counter"), /A-101.*1 of 3/);
+    for (const width of [1920, 1366, 1024, 390]) {
+      await p.setViewportSize({ width, height: 768 });
+      assert.ok(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      if (width <= 1024) {
+        await p.waitForSelector("#navigator", { state: "hidden" });
+        await p.click("#toggleSheets");
+        assert.ok(await p.isVisible("#navigator"));
+        await p.click("#flagList button:last-child");
+        assert.match(await p.innerText("#counter"), /3 of 3/);
+        await p.waitForSelector("#navigator", { state: "hidden" });
+        await p.locator(".pin").first().click();
+        // Actions beyond the horizontal viewport can still be reached with Tab.
+        await tab("compare");
+        await p.focus("#dimmer");
+        assert.ok(
+          await p
+            .locator("#dimmer")
+            .evaluate((el) => el.getBoundingClientRect().right <= innerWidth),
+        );
+        await tab("review");
+      }
+    }
+    await p.setViewportSize({ width: 1366, height: 768 });
+    await p.click('[data-view="split"]');
+    assert.equal(await p.locator(".drawing").count(), 2);
+    await p.click('[data-view="overlay"]');
+    assert.equal(await p.locator(".drawing").count(), 1);
+    await p.click('[data-view="marked"]');
     await p.fill("#issueRef", "R01");
+    await p.selectOption("#reviewType", "Removed");
     await p.fill("#note", "First");
+    await tab("review");
     await p.click("#next");
     await p.fill("#issueRef", "r01");
     await p.fill("#note", "Second");
+    await tab("export");
     assert.equal(await p.innerText("#issues"), "Issue CSV (1)");
     const [grouped] = await Promise.all([
       p.waitForEvent("download"),
@@ -223,6 +394,7 @@ const assert = require("node:assert/strict");
       /"R01","1 \| 2","Unreviewed","First \| Second"/,
     );
 
+    await tab("project");
     const [saved] = await Promise.all([
       p.waitForEvent("download"),
       p.click("#saveSession"),
@@ -231,6 +403,7 @@ const assert = require("node:assert/strict");
     const wrong = JSON.parse(original.toString());
     wrong.key = "other";
     await p.fill("#note", "Keep this until a valid file arrives");
+    await tab("project");
     await p.setInputFiles("#savedFile", {
       name: "other.json",
       mimeType: "application/json",
@@ -244,6 +417,7 @@ const assert = require("node:assert/strict");
     await p.click("#demo");
     await p.waitForSelector("#review:not([inert])");
     assert.equal(await p.inputValue("#note"), "");
+    await tab("project");
     await p.setInputFiles("#savedFile", {
       name: "correct.json",
       mimeType: "application/json",
@@ -251,10 +425,13 @@ const assert = require("node:assert/strict");
     });
     await p.getByText(/Restored 3 region records/).waitFor();
     assert.equal(await p.inputValue("#note"), "First");
+    assert.equal(await p.inputValue("#reviewType"), "Removed");
+    await tab("review");
     await p.click("#next");
     assert.equal(await p.inputValue("#note"), "Second");
     await p.fill("#note", "<script>test</script>");
     await p.evaluate(() => delete document.body.dataset.ready);
+    await tab("export");
     await p.click("#issuePrint");
     await p.waitForSelector("body[data-ready=ok]");
     assert.equal(await p.locator("#paper .evidence img").count(), 2);
@@ -265,6 +442,7 @@ const assert = require("node:assert/strict");
     assert.equal(await p.locator("#paper script").count(), 0);
     assert.match(await p.locator("#paper").textContent(), /<script>test/);
 
+    await tab("project");
     await p.click("#openRegister");
     await p.click("#regExample");
     await p.waitForSelector("#regOut:not([hidden])");

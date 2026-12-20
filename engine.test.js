@@ -152,7 +152,7 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     entries: [{ ...row, extra: true, x: 51 }],
   };
   assert.deepEqual(validatedEntries(data, "hash", 1), [
-    { ...row, impact: "Pending", estimateLine: "" },
+    { ...row, impact: "Pending", estimateLine: "", reviewType: "" },
   ]);
   assert.throws(() => validatedEntries(data, "other", 1), /mismatch/);
   assert.throws(() => validatedEntries(data, "hash", 2), /count/);
@@ -162,6 +162,7 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     { ref: "a".repeat(33) },
     { decision: "Override" },
     { impact: "Approved" },
+    { reviewType: "invented" },
     { estimateLine: "b".repeat(121) },
   ]) {
     assert.throws(
@@ -287,5 +288,156 @@ test("pricing gaps include unsupported price decisions and unconfirmed flags sta
       estimateLine: "RFI 03",
     }),
     true,
+  );
+});
+
+test("indexed title block, split sheet numbers, invalid and conflicting fields", () => {
+  const { indexedSheetId } = require("./engine.js");
+  const cell = (s, x, y, w = 0.01) => ({
+    s,
+    l: x - w / 2,
+    r: x + w / 2,
+    t: y,
+    b: y + 0.008,
+  });
+  const headers = [cell("INDEX", 0.88, 0.93), cell("SHEET", 0.94, 0.93)];
+  const sheet = [
+    cell("123-045", 0.88, 0.951),
+    cell("1", 0.929, 0.951),
+    cell("of", 0.94, 0.951),
+    cell("3", 0.951, 0.951),
+  ];
+  assert.equal(
+    indexedSheetId([...headers, ...sheet, cell("322-112", 0.8, 0.8)]),
+    "123-045 / 1",
+  );
+  assert.equal(
+    indexedSheetId([...headers, sheet[0], cell("02 of 15", 0.94, 0.951)]),
+    "123-045 / 2",
+  );
+  assert.equal(
+    indexedSheetId([...headers, sheet[0], cell("4 of 2", 0.94, 0.951)]),
+    "",
+  );
+  assert.equal(
+    indexedSheetId([...headers, ...sheet, cell("222-000", 0.884, 0.951)]),
+    "",
+  );
+  assert.equal(indexedSheetId(sheet), null);
+  assert.equal(
+    indexedSheetId(
+      [...headers, ...sheet].map((t) => ({ ...t, rotated: true })),
+    ),
+    null,
+  );
+});
+test("Standard detail searches for fine bends without overriding lower sensitivity", () => {
+  const a = square(100, 100, 12),
+    b = square(102, 100, 12);
+  const diff = (level, standard) =>
+    compareInk(a, b, blank, blank, w, h, null, level, standard).all.some(
+      Boolean,
+    );
+  assert.equal(diff(6, false), false);
+  assert.equal(diff(6, true), true);
+  assert.equal(diff(4, true), false);
+  assert.equal(
+    compareInk(a, b, a, b, w, h, null, 6, true).all.some(Boolean),
+    false,
+  );
+});
+test("schematic numbers require an unambiguous document and valid sheet ordinal", () => {
+  const { schematicId } = require("./register.js");
+  const field = (s, l, t, w = 0.04) => ({ s, l, t, r: l + w, b: t + 0.015 });
+  const labels = [
+    field("Document Number", 0.67, 0.78, 0.1),
+    field("C-420", 0.68, 0.8),
+    field("Sheet", 0.81, 0.82),
+  ];
+  const count = [
+    field("2", 0.86, 0.82, 0.01),
+    field("of", 0.88, 0.82, 0.015),
+    field("10", 0.91, 0.82),
+  ];
+  assert.equal(schematicId([...labels, ...count]), "C-420 / 2");
+  assert.equal(schematicId([...labels, field("12 of 10", 0.86, 0.82)]), "");
+  assert.equal(
+    schematicId([...labels, ...count, field("D-320", 0.74, 0.8)]),
+    "",
+  );
+  assert.equal(schematicId(labels.slice(1)), null);
+});
+test("overprinted text is read once but nearby copies are independent", () => {
+  const page = { getViewport: () => ({ width: 200, height: 200, scale: 1 }) };
+  const run = (x, str) => ({
+    str,
+    width: 20,
+    transform: [12, 0, 0, -12, x, 30],
+  });
+  const { runs } = registerRuns(
+    page,
+    {
+      items: [
+        run(10, "R52"),
+        run(10.02, "R52"),
+        run(40, "R52"),
+        run(10, "R51"),
+      ],
+    },
+    { transform: (_, t) => t },
+  );
+  assert.deepEqual(
+    runs.map((t) => t.s),
+    ["R52", "R52", "R51"],
+  );
+});
+test("scan alignment requires distributed ink, validates skew and leaves identical pairs alone", () => {
+  const { scanAlignment } = require("./engine.js"),
+    a = blank.slice(),
+    b = blank.slice();
+  const angle = (0.7 * Math.PI) / 180,
+    c = Math.cos(angle),
+    s = Math.sin(angle);
+  for (let y = 50; y < h - 50; y++)
+    for (let x = 60; x < w - 60; x++) {
+      if (!((x % 39 <= 2 && y % 78 > 14) || (y % 47 <= 2 && x % 53 > 7)))
+        continue;
+      a[y * w + x] = 1;
+      const u = Math.round((x - w / 2) * c - (y - h / 2) * s + w / 2 + 3),
+        v = Math.round((y - h / 2) * c + (x - w / 2) * s + h / 2 - 2);
+      b[v * w + u] = 1;
+    }
+  const page = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const m = scanAlignment(a, b, w, h, page);
+  assert.ok(m && Math.abs(m.angle - 0.7) < 0.18, JSON.stringify(m));
+  assert.ok(Math.abs(m.x - 3) < 0.5 && Math.abs(m.y + 2) < 0.5);
+  assert.equal(scanAlignment(a, a, w, h, page), null);
+  assert.equal(scanAlignment(blank, b, w, h, page), null);
+});
+test("scan correction preserves strong strokes, unsupported weak ink and sensitivity override", () => {
+  const { reconcileScanEdges, scanPaperCut } = require("./engine.js");
+  const paper = (v) => new Uint8Array(800).fill(v);
+  assert.equal(scanPaperCut(paper(220), paper(219), 6), 175);
+  assert.equal(scanPaperCut(paper(220), paper(245), 6), undefined);
+  assert.equal(scanPaperCut(paper(220), paper(221), 8), undefined);
+  const diff = {
+    all: blank.slice(),
+    oldOnly: blank.slice(),
+    newOnly: blank.slice(),
+  };
+  const a = blank.slice().fill(255),
+    b = blank.slice().fill(255);
+  const i = w * 20 + 20;
+  for (const k of [i, i + 10, i + 20]) {
+    diff.all[k] = diff.oldOnly[k] = 1;
+    a[k] = 204;
+  }
+  a[i + 10] = 60;
+  b[i] = b[i + 10] = 221;
+  assert.equal(reconcileScanEdges(diff, a, b, w, h, 8), 0);
+  assert.equal(reconcileScanEdges(diff, a, b, w, h, 6), 1);
+  assert.deepEqual(
+    [diff.oldOnly[i], diff.all[i + 10], diff.all[i + 20]],
+    [0, 1, 1],
   );
 });

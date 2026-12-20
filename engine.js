@@ -58,8 +58,233 @@ function distance(mask, w, h, max) {
     }
   return out;
 }
-function compareInk(a, b, lineA, lineB, w, h, roi, sensitivity = 6) {
-  const radius = sensitivity >= 8 ? 1 : sensitivity <= 3 ? 3 : 2,
+// Full-sheet image pairs only. Estimate a small rigid scan rotation. Score
+// both directions so that an insertion or deletion cannot win by cropping.
+function scanAlignment(a, b, w, h, initial) {
+  if (initial.score === 0 || w < 180 || h < 180) return null;
+  const n = w * h,
+    cx = w / 2,
+    cy = h / 2,
+    span = Math.max(w, h);
+  const cap = Math.max(5, Math.ceil(span / 250));
+  function boundary(mask) {
+    const edge = new Uint8Array(n);
+    let count = 0;
+    for (let y = 2; y < h - 2; y++)
+      for (let x = 2, i = y * w + 2; x < w - 2; x++, i++) {
+        if (
+          mask[i] &&
+          !(mask[i - 1] && mask[i + 1] && mask[i - w] && mask[i + w])
+        ) {
+          edge[i] = 1;
+          count++;
+        }
+      }
+    if (count < 500 || count > n * 0.32) return null;
+    // Deterministic sampling over the whole sheet. Split into disjoint
+    // fitting and validation points to reject a local or repetitive fit.
+    const fit = [],
+      check = [];
+    let k = 0,
+      next = 0;
+    for (let i = 0; i < n; i++)
+      if (edge[i] && k++ >= next) {
+        const x = (i % w) + 0.5,
+          y = Math.floor(i / w) + 0.5;
+        ((fit.length + check.length) % 8 === 6 ? check : fit).push(x, y);
+        next += Math.max(1, count / 5600);
+      }
+    return { fit, check, dist: distance(edge, w, h, cap) };
+  }
+  const first = boundary(a),
+    second = boundary(b);
+  if (!first || !second) return null;
+  function rigid(angle, x, y) {
+    const rad = (angle * Math.PI) / 180,
+      c = Math.cos(rad),
+      s = Math.sin(rad);
+    return {
+      a: c,
+      b: s,
+      c: -s,
+      d: c,
+      e: cx + x - c * cx + s * cy,
+      f: cy + y - s * cx - c * cy,
+      angle,
+      x,
+      y,
+      kind: "AUTO",
+    };
+  }
+  function loss(points, dist, m, step) {
+    let total = 0;
+    for (let i = 0; i < points.length; i += step) {
+      const x = points[i],
+        y = points[i + 1],
+        u = Math.floor(m.a * x + m.c * y + m.e),
+        v = Math.floor(m.b * x + m.d * y + m.f);
+      total +=
+        u < 0 || v < 0 || u >= w || v >= h
+          ? cap
+          : Math.min(cap, dist[v * w + u]);
+    }
+    return total / Math.ceil(points.length / step);
+  }
+  function score(m, step = 2, key = "fit") {
+    const det = m.a * m.d - m.b * m.c;
+    if (!(det > 0)) return Infinity;
+    const inv = {
+      a: m.d / det,
+      b: -m.b / det,
+      c: -m.c / det,
+      d: m.a / det,
+      e: (m.c * m.f - m.d * m.e) / det,
+      f: (m.b * m.e - m.a * m.f) / det,
+    };
+    return (
+      0.5 *
+      (loss(first[key], second.dist, m, step) +
+        loss(second[key], first.dist, inv, step))
+    );
+  }
+  const identity = rigid(0, 0, 0);
+  const baseline = Math.min(
+    score(initial, 2, "check"),
+    score(identity, 2, "check"),
+  );
+  if (baseline < 0.25) return null;
+  let best = identity;
+  const unit = span / 1500;
+  for (const [turn, offset, radius, stride] of [
+    [0.2, 2 * unit, 7, 14],
+    [0.05, 0.5 * unit, 4, 6],
+    [0.0125, 0.125 * unit, 4, 2],
+  ]) {
+    const centre = best;
+    let min = score(centre, stride);
+    for (let i = -radius; i <= radius; i++) {
+      const angle = centre.angle + i * turn;
+      if (Math.abs(angle) > 1.5) continue;
+      for (let j = -radius; j <= radius; j++)
+        for (let k = -radius; k <= radius; k++) {
+          const m = rigid(angle, centre.x + j * offset, centre.y + k * offset);
+          const s = score(m, stride);
+          if (s < min) {
+            min = s;
+            best = m;
+          }
+        }
+    }
+  }
+  const validation = score(best, 2, "check");
+  if (
+    Math.abs(best.angle) < 0.05 ||
+    validation > baseline * 0.65 ||
+    validation > 0.8
+  )
+    return null;
+  return best;
+}
+
+// A fixed white-paper threshold can make aged paper look like solid ink.
+// Require similar backgrounds on both sides. Sensitivity 8+ opts out.
+function scanPaperCut(pa, pb, sensitivity) {
+  if (sensitivity >= 8) return;
+  function background(p) {
+    const hist = new Uint32Array(256);
+    let n = 0;
+    for (let i = 0; i < p.length; i += 124) {
+      hist[(p[i] * 3 + p[i + 1] * 4 + p[i + 2]) >> 3]++;
+      n++;
+    }
+    let sum = 0;
+    for (let i = 0; i < 256; i++) if ((sum += hist[i]) >= n * 0.6) return i;
+  }
+  const a = background(pa),
+    b = background(pb);
+  if (Math.max(a, b) > 240 || Math.min(a, b) < 185 || Math.abs(a - b) > 8)
+    return;
+  return Math.max(150, Math.min(a, b) - 44 + 3 * (sensitivity - 6));
+}
+// Interpolation can lighten a thin stroke just past the ink threshold.
+// Only reconcile weak pixels with a nearby matching contrast on BOTH sheets.
+// Preserve isolated marks, strong edits and the stricter sensitivity modes.
+function reconcileScanEdges(diff, grayA, grayB, w, h, sensitivity, paperCut) {
+  if (sensitivity >= 8) return 0;
+  const threshold = paperCut ?? 186 + 5 * sensitivity;
+  let count = 0;
+  for (let i = 0; i < diff.all.length; i++) {
+    // Black linework on a shaded or hatched area can fall below the binary
+    // threshold on both sides. Require a dark core and no nearby counterpart.
+    if (
+      paperCut &&
+      !diff.all[i] &&
+      Math.min(grayA[i], grayB[i]) < 52 &&
+      Math.abs(grayA[i] - grayB[i]) > 74
+    ) {
+      const x = i % w,
+        y = Math.floor(i / w),
+        old = grayA[i] < grayB[i],
+        other = old ? grayB : grayA;
+      if (x >= 2 && x < w - 2 && y >= 2 && y < h - 2) {
+        let min = 255;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++)
+            min = Math.min(min, other[i + dy * w + dx]);
+        if (min > 100) {
+          diff.all[i] = 1;
+          (old ? diff.oldOnly : diff.newOnly)[i] = 1;
+        }
+      }
+      continue;
+    }
+    if (!diff.all[i]) continue;
+    const old = diff.oldOnly[i],
+      src = old ? grayA : grayB,
+      dst = old ? grayB : grayA;
+    if (src[i] < threshold - (paperCut ? 60 : 48)) continue;
+    const x = i % w,
+      y = Math.floor(i / w);
+    if (x < 2 || x >= w - 2 || y < 2 || y >= h - 2) continue;
+    let light = 0,
+      dark = 255;
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const v = dst[i + dy * w + dx];
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) dark = Math.min(dark, v);
+        light = Math.max(light, v);
+      }
+    if (
+      dark < threshold ||
+      dark > threshold + (paperCut ? 34 : 22) ||
+      light - dark < (paperCut ? 9 : 12) ||
+      dark - src[i] > (paperCut ? 58 : 40)
+    )
+      continue;
+    diff.all[i] = diff.newOnly[i] = diff.oldOnly[i] = 0;
+    count++;
+  }
+  return count;
+}
+function compareInk(
+  a,
+  b,
+  lineA,
+  lineB,
+  w,
+  h,
+  roi,
+  sensitivity = 6,
+  standard = false,
+) {
+  // Standard has half the linear resolution of High. At the default setting
+  // a 2 px tolerance would erase fine bends still visible in the export.
+  const radius =
+      sensitivity >= 8 || (standard && sensitivity >= 6)
+        ? 1
+        : sensitivity <= 3
+          ? 3
+          : 2,
     wireRadius = Math.max(6, radius + 3),
     da = distance(a, w, h, wireRadius),
     db = distance(b, w, h, wireRadius),
@@ -271,6 +496,46 @@ function drawingId(label, strings) {
   }
   return [...ids][0] || "";
 }
+// Match the printed plan index AND sheet ordinal. A cross-reference or a
+// dimension elsewhere on the page cannot supply a title block identifier.
+// null = no such layout; empty string = layout found but unsafe to infer.
+function indexedSheetId(runs) {
+  const band = runs.filter(
+    (t) => !t.rotated && t.l > 0.55 && t.t > 0.72 && t.b > t.t,
+  );
+  const indices = band.filter((t) => /^INDEX$/i.test(t.s));
+  const sheets = band.filter((t) => /^SHEET$/i.test(t.s));
+  if (!indices.length || !sheets.length) return null;
+  if (indices.length !== 1 || sheets.length !== 1) return "";
+  const index = indices[0],
+    sheet = sheets[0];
+  const center = (t) => (t.l + t.r) / 2;
+  const delta = center(sheet) - center(index);
+  const height = Math.max(index.b - index.t, sheet.b - sheet.t);
+  if (
+    delta < 0.02 ||
+    delta > 0.18 ||
+    Math.abs(index.t - sheet.t) > height * 0.7
+  )
+    return "";
+  const under = (head, t) =>
+    t.t >= head.b &&
+    t.t - head.b < height * 4 &&
+    Math.abs(center(t) - center(head)) < delta * 0.48;
+  const codes = band.filter(
+    (t) => under(index, t) && /^\d{3}[-–]\d{3}$/.test(t.s),
+  );
+  if (codes.length !== 1) return "";
+  const page = band
+    .filter((t) => under(sheet, t) && Math.abs(t.t - codes[0].t) < height)
+    .sort((a, b) => a.l - b.l)
+    .map((t) => t.s)
+    .join("")
+    .replace(/\s+/g, "");
+  const digits = /^(\d{1,3})of(\d{1,3})$/i.exec(page);
+  if (!digits || +digits[1] < 1 || +digits[1] > +digits[2]) return "";
+  return codes[0].s.replace("–", "-") + " / " + Number(digits[1]);
+}
 function suggestPairs(A, B, order = false) {
   const index = (list) => {
     const ids = new Map();
@@ -357,6 +622,19 @@ function evidenceWindow(boxes, pageWidth) {
     width,
   };
 }
+const REVIEW_TYPES = [
+  "Added",
+  "Removed",
+  "Moved",
+  "Resized",
+  "Substitution",
+  "Tag",
+  "Dimension",
+  "Text",
+  "Revision",
+  "Alignment",
+  "Other",
+];
 function validatedEntries(data, key, count) {
   if (data?.format !== "redline-review/1" || data.key !== key)
     throw Error(
@@ -374,6 +652,9 @@ function validatedEntries(data, key, count) {
       !["Confirmed", "Needs check", "Unreviewed", "Noise"].includes(e.decision)
     )
       throw Error("Invalid review record. No changes were applied.");
+    const reviewType = e.reviewType === undefined ? "" : e.reviewType;
+    if (reviewType !== "" && !REVIEW_TYPES.includes(reviewType))
+      throw Error("Invalid change type. No changes were applied.");
     const impact = e.impact === undefined ? "Pending" : e.impact;
     const estimateLine = e.estimateLine === undefined ? "" : e.estimateLine;
     if (
@@ -391,6 +672,7 @@ function validatedEntries(data, key, count) {
       ref: e.ref,
       note: e.note,
       decision: e.decision,
+      reviewType,
       impact,
       estimateLine,
     };
@@ -400,11 +682,15 @@ if (typeof module !== "undefined")
   module.exports = {
     changesFromMask,
     compareInk,
+    scanAlignment,
+    scanPaperCut,
+    reconcileScanEdges,
     longLineMask,
     flagDrift,
     parsePages,
     csvEscape,
     drawingId,
+    indexedSheetId,
     suggestPairs,
     mappedSheets,
     switchPair,

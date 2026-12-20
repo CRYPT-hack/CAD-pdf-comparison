@@ -37,6 +37,11 @@ def encode(archive, path):
 
 def bundle(cache):
     page = (ROOT / 'index.html').read_text(encoding='utf-8')
+    ribbon_css = (ROOT / 'ribbon.css').read_text(encoding='utf-8')
+    page, links = re.subn(r'<link rel="stylesheet" href="ribbon\.css"\s*/?>',
+                          lambda _: '<style>' + ribbon_css + '</style>', page)
+    if links != 1 or '</style' in ribbon_css.lower():
+        raise ValueError('Could not inline the ribbon stylesheet')
     app = (ROOT / 'app.js').read_text(encoding='utf-8')
     engine = (ROOT / 'engine.js').read_text(encoding='utf-8')
     with package('jspdf', cache) as writer, package('pdfjs-dist', cache) as reader, package('exceljs', cache) as xlsx:
@@ -57,6 +62,9 @@ def bundle(cache):
     }"""
     register = (ROOT / 'register.js').read_text(encoding='utf-8')
     for name, source in [('app.js', helper + '\n' + app), ('engine.js', engine), ('register.js', register),
+                         ('classify.js', (ROOT / 'classify.js').read_text(encoding='utf-8')),
+                         ('boq.js', (ROOT / 'boq.js').read_text(encoding='utf-8')),
+                         ('ribbon.js', (ROOT / 'ribbon.js').read_text(encoding='utf-8')),
                          ('projects.js', (ROOT / 'projects.js').read_text(encoding='utf-8'))]:
         if '</script' in source.lower():
             raise ValueError('Unexpected script terminator')

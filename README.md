@@ -1,6 +1,56 @@
-# Redline Review
+# Readline Review
 
 Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
+
+## Review suggestions · 0.4.3 pilot
+
+**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5°. Check the overlay when the scan correction indicator appears. Similar tinted backgrounds can trigger a lower ink threshold. Faint marks can disappear. Repeat at sensitivity 8 or higher to bypass paper and soft-edge filtering, or choose Page to bypass automatic registration.
+
+[Repeat the structural and scan benchmarks](PLAN-CHECKS.md) · [Prepare training data](TRAINING.md)
+
+Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scales before comparing. Use common grid intersections to check alignment, then inspect the split views and overlay. Try [the E-201 exercise](examples/E-201/README.md) for additions, removals, a relocated light and a changed dimension.
+
+1. Read **Suggested** and compare the previous and revised crops. The detector compares aligned ink and embedded text locally. It shows before and after values if the text positions match. An unchanged nearby reference can help locate a tag.
+2. Choose **Reviewer classification** after checking the actual scope, then set the decision separately. A tag change might represent a substitution or a drafting edit. Each flag begins unreviewed. Nothing is confirmed, dismissed or priced automatically.
+3. Check title blocks, legends and schedule changes independently. Inspect the entire sheet even when a region has no flags. Use the same issue ID for several regions belonging to one change. The number of flags is not an item count.
+4. **Review CSV** and **Print review** include the suggested type, evidence and reviewer classification. Saved notes and desktop snapshots store the reviewer classification. Old notes with the same verified region layout load with that field blank. When the new detector finds additional regions, earlier checkpoints can fail the layout check. Retain the original PDFs and previous build for those reviews.
+
+| Suggestion | What triggered it |
+| --- | --- |
+| Added, removed or mixed ink | The visible marks differ in one or both directions. Inspect nearby geometry and backgrounds. |
+| Tag added or removed | A local identifier appears on one side with a dominant ink change. Verify actual quantities. |
+| Tag, value, revision or text changed | One overlapping, unambiguous text pair differs. A second pass checks ink inside smaller text where geometric tolerance can hide an edit. |
+| Component value changed | A value and package such as `220k/R0603` changed beside the same local component reference. Check both crops. |
+| Part number changed | Overlapping package-labelled parts changed. Separated glyph edits can share one review flag. |
+| Possible move | A tag shifts in a region with changes in both directions, or a removed and an added shape have identical changed pixels and unique matching dimensions among candidates. Confirm the object identity. |
+| Diameter callout changed | The surrounding count and specification match. Check the original crop when a diameter glyph cannot be decoded. |
+| Note added | A new parenthesized caption appears over changed ink. Check the rest of the detail for other edits. |
+| Specification changed | A changed area overlaps a note with a new or removed standards reference and a shared citation. Read the entire note. |
+| Dimension qualifier | The same measurement has a different Min. or Max. qualifier. |
+| Label shifted | A small letter label moved locally. Check adjacent linework separately. |
+| Plot date, plot time, footer date or issue year | A margin or footer field changed. Several pieces of the same field can share a flag. |
+| Check alignment or uncertain | Widespread sparse differences, tiny marks or several competing text changes need inspection. |
+| Sheet added or removed | One side of the sheet pairing is empty. Check the drawing register first. |
+
+When the document number and sheet ordinal resolve to a unique orientation with a clear majority of upright text, comparison turns a sideways schematic to match the printed title block. The sheet card shows each applied turn. Verify the pairing and orientation before adding notes. See the [schematic checks](FIELD-CHECKS.md#schematic-checks--042).
+
+Scanned or outlined text may produce only ink suggestions. Selectable text, masking, raster resolution and offset labels affect results. Test on approved examples from each drawing source before relying on a workflow. The included examples are synthetic and cannot establish field accuracy.
+
+## Estimator ribbon
+
+**Project** opens the drawing sets, sample, register and manual saves. **Compare** checks sheet matches and alignment. **Review** shows each pair, flag and decision. **Estimate** records the pricing state and reference for the selected region. **Export** previews counts and produces plain reports. Use Left and Right on the tab row or Home and End. Collapse the tools for more drawing space. The footer keeps review and pricing queues separate.
+
+Try the [E-204 lighting project](examples/E-204/README.md). Both versions contain 24 light fittings. Compare the plans, inspect the schedule and check each substitution against the sample BOQ. All example rates are fictional.
+
+Readline Review is the display name. File names, the local library folder, package ID and saved data formats retain the earlier spelling for compatibility.
+
+## Look up BOQ lines offline
+
+After confirming a change, choose **Estimate → Check BOQ → Open CSV**. Select the reference and unit rate columns, then search by room, item or line. **Blank rates only** filters the whole CSV independently of the drawing review. Check which line belongs to the selected region. Duplicate or missing references cannot be linked. **Link as pending** keeps the region in the pricing queue. **Link as priced** requires a positive decimal rate and, if a Status or Pricing status column is present, a Priced value. The estimator still checks quantities, totals and scope. Manual decisions remain available outside this lookup.
+
+Use comma-separated UTF-8 with unique headers, up to 2 MiB, 64 columns and 10,000 data rows. Export a single Excel worksheet as CSV first. Use a decimal point. Prices containing currency symbols or formulas need manual review. Source rows stay in memory until removed, replaced, a new comparison begins or the app closes. Linked references and decisions follow the existing review export rules. Reopen the CSV to check a restored review.
+
+Run the E-204 offline check with Playwright Core installed and a Chromium executable in `BROWSER` using `node --test engine.test.js boq.test.cjs`. Set `BUILD` to test a custom offline file.
 
 ## Desktop project library
 
@@ -53,15 +103,19 @@ For a reviewed handoff, record related flags under IDs such as R01 and R02, add 
 
 ## Limits
 
-The tool compares rendered ink, with a three-pixel component grid and two-pixel minimum ink count. At sensitivity 6 the normal matching tolerance is two pixels. Sensitivity 8–10 lowers it to one. Long lines have a separate, larger tolerance. Possible layout drift stays in the review queue. Small movements can disappear and a single edit can create several regions. Detected regions are prompts for human review.
+The tool compares rendered ink, with a three-pixel component grid and two-pixel minimum ink count. At sensitivity 6–7 the matching tolerance is one pixel at Standard and two pixels at High or Ultra. At sensitivity 8–10 it is one pixel throughout. Full sheets at Standard and sensitivity 6 or above receive a second check at twice the resolution if there are 1–12 tiny uncertain regions. Long lines have a separate, larger tolerance. Possible layout drift stays in the review queue. Small movements can disappear and a single edit can create several regions. Detected regions are prompts for human review.
 
 No DWG object matching or OCR is performed. Text tag extraction is approximate, especially on rotated sheets. Complex scans, uncommon fonts or encodings may render incorrectly. Check original PDFs in a separate viewer. Large sets use substantial memory. Work in small batches. Treat exports as confidential when the inputs are confidential. The tool cannot certify completeness, dimensions or engineering safety.
 
 ## Verification
 
-Run `node engine.test.js` to exercise the detector and register functions. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid row ranges, sheet matching, ambiguous IDs, manual swaps, grouped issues, CSV quoting, field boundaries, coordinate transforms and register exceptions.
+See the [public drawing checks](FIELD-CHECKS.md) for measured changes and limitations.
+
+Run `node --test engine.test.js classify.test.cjs` to exercise the detector and register functions. Tests cover tiny marks, shifts, sensitivity, window bounds, drift flags, invalid row ranges, sheet matching, ambiguous IDs, manual swaps, grouped issues, CSV quoting, field boundaries, coordinate transforms and register exceptions.
 
 For the optional end-to-end check, build the HTML, make `playwright-core@1.66.0` available to Node, then run `BROWSER=/path/to/chromium node browser.test.cjs`. Pass the HTML path as the first argument for a custom output location. The isolated offline test checks navigation, identical, added, reordered and removed sheets, source references, grouped reports, sample reload, note recovery and mismatch rejection.
+
+Run `BROWSER=/path/to/chromium node --test --test-concurrency=1 boq.test.cjs revision.test.cjs` for the offline pricing and classification exercises. Set `BUILD` to the path of a custom offline build. The tests compare E-204 in both directions and against itself, check the E-201 label changes and generate a PDF pair with a small numeric edit.
 
 ## Pilot evaluation
 
