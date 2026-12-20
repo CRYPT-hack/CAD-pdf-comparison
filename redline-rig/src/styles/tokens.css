@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+:root {
+  --canvas: #f8f9fb;
+  --surface: #fff;
+  --ink: #0f172a;
+  --soft: #475569;
+  --muted: #64748b;
+  --rule: #e2e8f0;
+  --red: #d92d20;
+  --blueprint: #1b365d;
+  --mono: "IBM Plex Mono", monospace;
+  font-family: "Inter Variable", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+}
+[data-state="rig"] {
+  --horizon: #c9d6e2;
+  --vellum: #f3f2ed;
+  --plot: #151b26;
+  --ghost: #2563eb;
+}
+[data-state="goodbye"] {
+  --cotton: #faf4ea;
+  --paper: #fffdf9;
+  --back: #f3eae0;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 20px;
+}
+button,
+a {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 4px;
+}
+button:disabled {
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+[data-state] {
+  min-height: 100dvh;
+}
