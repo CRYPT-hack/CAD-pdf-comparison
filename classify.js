@@ -73,6 +73,40 @@ function dimensionField(text) {
     text,
   );
 }
+// A value is tied to a component only if the same local reference survives
+// at both positions. A second resistor with the old value may be unchanged.
+function componentValue(text) {
+  return /^(\d+(?:\.\d+)?[kKmMuUnNpP]?(?:Ω|[FfHhRr])?)\/([RCL]\d{4})$/i.exec(
+    text,
+  );
+}
+function componentRef(pair, before, after) {
+  const a = componentValue(pair.old.text),
+    b = componentValue(pair.next.text);
+  if (!a || !b || a[2] !== b[2] || a[1] === b[1]) return "";
+  const refs = (t, runs) =>
+    runs.filter(
+      (r) =>
+        /^[RCL]\d{1,5}$/i.test(r.text) &&
+        r.text[0] === a[2][0] &&
+        Math.abs(r.x - t.x) < t.h &&
+        r.y + r.h <= t.y + 0.1 * t.h &&
+        t.y - r.y < 3 * t.h,
+    );
+  const old = refs(pair.old, before),
+    next = refs(pair.next, after);
+  return old.length === 1 &&
+    next.length === 1 &&
+    old[0].text === next[0].text &&
+    overlap(old[0], next[0]) > 0.5 * old[0].w * old[0].h
+    ? old[0].text
+    : "";
+}
+function partField(pair) {
+  const part =
+    /^[A-Z0-9.-]*\d[A-Z0-9.-]*\((?:SOT|TSSOP|SOIC|QFN|BGA)[-\d]+\)$/i;
+  return part.test(pair.old.text) && part.test(pair.next.text);
+}
 function labelKind(pair, before, after) {
   const { old: a, next: b } = pair;
   const rev = (t, runs) =>
@@ -86,6 +120,7 @@ function labelKind(pair, before, after) {
           t.y - r.y < 3 * t.h,
       ));
   if (rev(a, before) && rev(b, after)) return "Revision changed";
+  if (partField(pair)) return "Part number changed";
   const left = dimensionField(a.text),
     right = dimensionField(b.text);
   if (
@@ -104,25 +139,43 @@ function labelKind(pair, before, after) {
 // A field may have several separated glyph changes. Only combine evidence
 // from the same spatially paired field, never from identical text elsewhere.
 function stampKind(text) {
+  if (
+    /^(?:Date:\s*)?\d{4}-\d{2}-\d{2}$/i.test(text) ||
+    /^(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), )?(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}$/i.test(
+      text,
+    )
+  )
+    return "Date";
   if (/^FY\s*\d{4}[-–]\d{2,4}$/i.test(text)) return "Issue year";
   if (/^\d{1,2}:\d{2}:\d{2}(?:\s*[AP]M)?$/i.test(text)) return "Time";
   if (/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(text)) return "Date";
   return "";
 }
-function stampField(pair, w, h) {
+function stampField(pair, w, h, before, after) {
   const kind = stampKind(pair.old.text);
   if (!kind || kind !== stampKind(pair.next.text)) return "";
   const edge = (t) => t.x + t.w < w * 0.055 && t.h > t.w * 2;
-  const footer = (t) => t.y > h * 0.9;
+  const footer = (t, runs) =>
+    t.y > h * 0.9 ||
+    (kind === "Date" &&
+      t.y > h * 0.75 &&
+      t.x > w * 0.6 &&
+      runs.some(
+        (r) =>
+          /^Date:?$/i.test(r.text) &&
+          Math.abs(t.y - r.y) < t.h * 0.4 &&
+          r.x + r.w <= t.x &&
+          t.x - r.x - r.w < 2 * t.h,
+      ));
   if (edge(pair.old) && edge(pair.next) && kind !== "Issue year")
     return "Plot " + kind.toLowerCase();
-  if (footer(pair.old) && footer(pair.next))
+  if (footer(pair.old, before) && footer(pair.next, after))
     return kind === "Date" ? "Footer date" : kind;
   return "";
 }
-function groupStamp(boxes, matched, area, hits) {
+function groupField(boxes, matched, area, hits, part) {
   if (matched.length < 2) return;
-  const pad = Math.max(4, Math.min(area.w, area.h) * 0.5);
+  const pad = Math.max(4, Math.min(area.w, area.h) * (part ? 1 : 0.5));
   if (
     matched.some(
       (b) =>
@@ -183,7 +236,8 @@ function classifyRegions({
       continue;
     const matched = boxes.filter((box) => overlap(box, area) > 0);
     if (matched.length) {
-      if (stampField(pair, w, h)) groupStamp(boxes, matched, area, hits);
+      if (stampField(pair, w, h, before, after) || partField(pair))
+        groupField(boxes, matched, area, hits, partField(pair));
       for (const box of matched) hits.get(box).push(pair);
       continue;
     }
@@ -255,11 +309,20 @@ function classifyRegions({
         "Long or widespread differences. Verify common reference points.";
     } else if (
       labels.length === 1 &&
-      (box.textPass || overlap(labels[0].old, box) > 0.05 * box.w * box.h)
+      (box.textPass ||
+        overlap(labels[0].old, box) > 0.05 * box.w * box.h ||
+        (labelKind(labels[0], before, after) === "Revision changed" &&
+          overlap(labels[0].next, box) > 0.1 * box.w * box.h))
     ) {
       const pair = labels[0];
-      box.suggestion = stampField(pair, w, h) || labelKind(pair, before, after);
+      box.suggestion =
+        stampField(pair, w, h, before, after) || labelKind(pair, before, after);
       box.evidence = pair.old.text + " → " + pair.next.text;
+      const ref = componentRef(pair, before, after);
+      if (ref) {
+        box.suggestion = "Component value changed";
+        box.evidence = ref + " · " + box.evidence;
+      }
       if (box.suggestion === "Tag changed") {
         const nearby = before.filter(
           (r) =>

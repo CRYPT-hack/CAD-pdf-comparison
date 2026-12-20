@@ -173,3 +173,25 @@ test("a reference needs a stable citation, mixed ink and unique local evidence",
   ])
     assert.equal(detect(a, b, prior, [next])[0].suggestion, "Mixed ink");
 });
+test("tie a changed component value only to its stable, unique reference", () => {
+  const old = label("220k/R0603"),
+    next = label("100k/R0603"),
+    ref = label("R52", 50, 29);
+  const a = mask([50, 57, 15, 3]),
+    b = mask([57, 50, 3, 15]);
+  const compare = (left, right) =>
+    detect(a, b, [old, ...left], [next, ...right])[0];
+  const hit = compare([ref], [ref]);
+  assert.equal(hit.suggestion, "Component value changed");
+  assert.match(hit.evidence, /^R52 · 220k\/R0603 → 100k\/R0603/);
+  for (const other of [
+    [],
+    [label("R53", 50, 29)],
+    [ref, label("R54", 53, 29)],
+    [label("R52", 140, 29)],
+  ])
+    assert.notEqual(
+      compare([ref], other).suggestion,
+      "Component value changed",
+    );
+});

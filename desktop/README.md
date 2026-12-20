@@ -1,6 +1,6 @@
 # Readline Review for Linux
 
-Local pilot · 0.4.1 · Synthetic examples only until approved
+Local pilot · 0.4.2 · Synthetic examples only until approved
 
 ## Try it in two minutes
 

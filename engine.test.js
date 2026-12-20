@@ -346,3 +346,48 @@ test("Standard detail searches for fine bends without overriding lower sensitivi
     false,
   );
 });
+test("schematic numbers require an unambiguous document and valid sheet ordinal", () => {
+  const { schematicId } = require("./register.js");
+  const field = (s, l, t, w = 0.04) => ({ s, l, t, r: l + w, b: t + 0.015 });
+  const labels = [
+    field("Document Number", 0.67, 0.78, 0.1),
+    field("C-420", 0.68, 0.8),
+    field("Sheet", 0.81, 0.82),
+  ];
+  const count = [
+    field("2", 0.86, 0.82, 0.01),
+    field("of", 0.88, 0.82, 0.015),
+    field("10", 0.91, 0.82),
+  ];
+  assert.equal(schematicId([...labels, ...count]), "C-420 / 2");
+  assert.equal(schematicId([...labels, field("12 of 10", 0.86, 0.82)]), "");
+  assert.equal(
+    schematicId([...labels, ...count, field("D-320", 0.74, 0.8)]),
+    "",
+  );
+  assert.equal(schematicId(labels.slice(1)), null);
+});
+test("overprinted text is read once but nearby copies are independent", () => {
+  const page = { getViewport: () => ({ width: 200, height: 200, scale: 1 }) };
+  const run = (x, str) => ({
+    str,
+    width: 20,
+    transform: [12, 0, 0, -12, x, 30],
+  });
+  const { runs } = registerRuns(
+    page,
+    {
+      items: [
+        run(10, "R52"),
+        run(10.02, "R52"),
+        run(40, "R52"),
+        run(10, "R51"),
+      ],
+    },
+    { transform: (_, t) => t },
+  );
+  assert.deepEqual(
+    runs.map((t) => t.s),
+    ["R52", "R52", "R51"],
+  );
+});

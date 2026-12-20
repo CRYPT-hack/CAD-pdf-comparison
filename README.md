@@ -2,7 +2,7 @@
 
 Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
-## Review suggestions · 0.4.1 pilot
+## Review suggestions · 0.4.2 pilot
 
 Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scales before comparing. Use common grid intersections to check alignment, then inspect the split views and overlay. Try [the E-201 exercise](examples/E-201/README.md) for additions, removals, a relocated light and a changed dimension.
 
@@ -16,6 +16,8 @@ Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scal
 | Added, removed or mixed ink | The visible marks differ in one or both directions. Inspect nearby geometry and backgrounds. |
 | Tag added or removed | A local identifier appears on one side with a dominant ink change. Verify actual quantities. |
 | Tag, value, revision or text changed | One overlapping, unambiguous text pair differs. A second pass checks ink inside smaller text where geometric tolerance can hide an edit. |
+| Component value changed | A value and package such as `220k/R0603` changed beside the same local component reference. Check both crops. |
+| Part number changed | Overlapping package-labelled parts changed. Separated glyph edits can share one review flag. |
 | Possible move | A tag shifts in a region with changes in both directions, or a removed and an added shape have identical changed pixels and unique matching dimensions among candidates. Confirm the object identity. |
 | Specification changed | A changed area overlaps a note with a new or removed standards reference and a shared citation. Read the entire note. |
 | Dimension qualifier | The same measurement has a different Min. or Max. qualifier. |
@@ -23,6 +25,8 @@ Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scal
 | Plot date, plot time, footer date or issue year | A margin or footer field changed. Several pieces of the same field can share a flag. |
 | Check alignment or uncertain | Widespread sparse differences, tiny marks or several competing text changes need inspection. |
 | Sheet added or removed | One side of the sheet pairing is empty. Check the drawing register first. |
+
+When the document number and sheet ordinal resolve to a unique orientation with a clear majority of upright text, comparison turns a sideways schematic to match the printed title block. The sheet card shows each applied turn. Verify the pairing and orientation before adding notes. See the [schematic checks](FIELD-CHECKS.md#schematic-checks--042).
 
 Scanned or outlined text may produce only ink suggestions. Selectable text, masking, raster resolution and offset labels affect results. Test on approved examples from each drawing source before relying on a workflow. The included examples are synthetic and cannot establish field accuracy.
 

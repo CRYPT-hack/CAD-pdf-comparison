@@ -43,21 +43,21 @@
       ids = [];
     for (let page = 1; page <= pdf.numPages; page++) {
       let id = drawingId(labels?.[page - 1], []);
-      if (!id) {
-        try {
-          const pdfPage = await pdf.getPage(page);
-          const content = await pdfPage.getTextContent();
+      try {
+        const pdfPage = await pdf.getPage(page);
+        const content = await pdfPage.getTextContent();
+        orientSheet(pdfPage, content, pdfjsLib.Util);
+        const runs = registerRuns(pdfPage, content, pdfjsLib.Util).runs;
+        if (!id)
           id =
-            indexedSheetId(
-              registerRuns(pdfPage, content, pdfjsLib.Util).runs,
-            ) ??
+            schematicId(runs) ??
+            indexedSheetId(runs) ??
             drawingId(
               "",
               content.items.map((t) => t.str),
             );
-        } catch {
-          id = "";
-        }
+      } catch {
+        // Retain a valid PDF page label even if text extraction failed.
       }
       ids.push(id);
     }
@@ -495,11 +495,11 @@
 
   async function renderPage(pdf, pageNo, target) {
     const page = await pdf.getPage(pageNo),
-      base = page.getViewport({ scale: 1 });
+      base = drawingViewport(page, 1);
     let scale = target / base.width;
     if (base.width * base.height * scale * scale > MAX_PIXELS)
       scale = Math.sqrt(MAX_PIXELS / (base.width * base.height));
-    const viewport = page.getViewport({ scale }),
+    const viewport = drawingViewport(page, scale),
       canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
@@ -511,6 +511,7 @@
       canvas,
       scale,
       page,
+      turn: (viewport.rotation - page.rotate + 360) % 360,
       pageWidth: base.width,
       pageHeight: base.height,
     };
@@ -853,6 +854,8 @@
     return (
       !stampKind(s) &&
       !dimensionField(s) &&
+      !componentValue(s) &&
+      !/^(?:REV(?:ISION)?[.:]|FILE:|KICAD E\.D\.A\.)/i.test(s) &&
       s.split(/\s+/).length <= 5 &&
       s.length >= 2 &&
       s.length <= 52 &&
@@ -941,7 +944,7 @@
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        const viewport = source.page.getViewport({ scale: 2 * source.scale });
+        const viewport = drawingViewport(source.page, 2 * source.scale);
         const transform = [
           m.a,
           m.b,
@@ -1176,6 +1179,12 @@
             w: analysis.w,
             h: analysis.h,
             matrix: analysis.matrix,
+            orientation: [
+              ra.turn && "A +" + ra.turn + "°",
+              rb.turn && "B +" + rb.turn + "°",
+            ]
+              .filter(Boolean)
+              .join(" · "),
             changes: analysis.changes,
             tags,
             imgA: analysis.a.toDataURL("image/jpeg", 0.9),
@@ -1423,6 +1432,7 @@
           label +
           '</span><span class="shift">' +
           matrixNote(item.matrix) +
+          (item.orientation ? " · " + escape(item.orientation) : "") +
           "</span></div>" +
           body +
           register(item.tags) +

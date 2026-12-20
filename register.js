@@ -78,9 +78,70 @@ function registerIssues(rows, fields) {
     return problems;
   });
 }
-function registerRuns(page, content, util) {
-  const v = page.getViewport({ scale: 1 });
+// Use the printed document number and sheet ordinal together. A part number
+// somewhere in the circuit is not enough to infer the identity of a sheet.
+function schematicId(runs) {
+  const band = runs.filter(
+    (t) => !t.rotated && t.l > 0.55 && t.t > 0.66 && t.b > t.t,
+  );
+  const docs = band.filter((t) => /^Document Number$/i.test(t.s));
+  const sheets = band.filter((t) => /^Sheet:?$/i.test(t.s));
+  if (!docs.length || !sheets.length) return null;
+  if (docs.length !== 1 || sheets.length !== 1) return "";
+  const head = docs[0],
+    sheet = sheets[0],
+    height = head.b - head.t;
+  if (sheet.l < head.r || sheet.t < head.b || sheet.t - head.t > 5 * height)
+    return "";
+  const codes = band.filter(
+    (t) =>
+      t.t >= head.b &&
+      t.t < sheet.t &&
+      t.l >= head.l - 0.01 &&
+      t.r < sheet.l &&
+      /^(?=.*\d)[A-Z\d][A-Z\d._-]{3,39}$/i.test(t.s),
+  );
+  if (codes.length !== 1) return "";
+  const row = band
+    .filter((t) => t.l >= sheet.r && Math.abs(t.t - sheet.t) < 0.45 * height)
+    .sort((a, b) => a.l - b.l)
+    .map((t) => t.s)
+    .join("")
+    .replace(/\s/g, "");
+  const match = /^(\d{1,3})of(\d{1,3})$/i.exec(row);
+  if (!match || +match[1] < 1 || +match[1] > +match[2]) return "";
+  return codes[0].s + " / " + Number(match[1]);
+}
+// Keep overlays, register selection and the fine-detail pass in one frame.
+// A sideways export is only corrected when the title block validates it.
+const sheetRotations = new WeakMap();
+function drawingViewport(page, scale) {
+  return page.getViewport({
+    scale,
+    rotation: sheetRotations.get(page) ?? page.rotate,
+  });
+}
+function orientSheet(page, content, util) {
+  if (!content.items.some((t) => /^Document Number$/i.test(t.str?.trim())))
+    return;
+  const candidates = [];
+  const text = content.items.filter((t) => t.str?.trim());
+  for (const delta of [0, 90, 180, 270]) {
+    const rotation = ((page.rotate || 0) + delta) % 360;
+    const v = page.getViewport({ scale: 1, rotation });
+    const fields = text.filter((t) => {
+      const [a, b] = util.transform(v.transform, t.transform);
+      return a > 0 && Math.abs(b) < 0.1 * a;
+    });
+    if (fields.length < 8 || fields.length * 2 <= text.length) continue;
+    const id = schematicId(registerRuns(page, content, util, v).runs);
+    if (id) candidates.push(rotation);
+  }
+  if (candidates.length === 1) sheetRotations.set(page, candidates[0]);
+}
+function registerRuns(page, content, util, v = drawingViewport(page, 1)) {
   const output = [];
+  const printed = new Map();
   for (const item of content.items) {
     const s = item.str?.trim();
     if (!s) continue;
@@ -90,6 +151,25 @@ function registerRuns(page, content, util) {
       dy = (item.width * v.scale * b) / len;
     const xs = [x, x + dx, x + c, x + dx + c],
       ys = [y, y + dy, y + d, y + dy + d];
+    // Some plotters paint a complete title block multiple times. Collapse
+    // only coincident copies of the same string, never neighbouring labels.
+    const key = JSON.stringify([
+      s,
+      Math.round(x),
+      Math.round(y),
+      Math.round(c),
+      Math.round(d),
+    ]);
+    const prior = printed.get(key);
+    if (
+      prior &&
+      Math.abs(prior.x - x) < 0.4 &&
+      Math.abs(prior.y - y) < 0.4 &&
+      Math.abs(prior.dx - dx) < 0.4 &&
+      Math.abs(prior.dy - dy) < 0.4
+    )
+      continue;
+    printed.set(key, { x, y, dx, dy });
     output.push({
       s,
       l: Math.min(...xs) / v.width,
@@ -290,7 +370,14 @@ async function writeRegisterExcel(rows) {
   });
 }
 if (typeof module !== "undefined")
-  module.exports = { readRegisterField, registerIssues, registerRuns };
+  module.exports = {
+    readRegisterField,
+    registerIssues,
+    registerRuns,
+    schematicId,
+    orientSheet,
+    drawingViewport,
+  };
 
 function installRegister({
   pdfjsLib,

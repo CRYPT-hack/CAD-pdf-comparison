@@ -5,66 +5,91 @@ const { pathToFileURL } = require("node:url");
 const path = require("node:path");
 const fs = require("node:fs");
 const { parseBoq } = require("./boq.js");
-const folder = process.env.FDOT_PDFS;
+async function checkFiles(folder, verify) {
+  const { chromium } = require("playwright-core");
+  const browser = await chromium.launch({
+    executablePath: process.env.BROWSER,
+    args: ["--disable-brave-extension"],
+  });
+  const errors = [];
+  try {
+    const p = await browser.newPage({
+      offline: true,
+      viewport: { width: 1440, height: 940 },
+    });
+    p.setDefaultTimeout(120000);
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("request", (r) => {
+      if (/^https?:/.test(r.url())) errors.push(r.url());
+    });
+    p.on("dialog", (d) => {
+      errors.push(d.message());
+      return d.accept();
+    });
+    async function run(
+      previous,
+      page,
+      quality,
+      revised,
+      mapping = /Sheet ID.*0 A only.*0 B only/,
+    ) {
+      await p.goto(
+        pathToFileURL(process.env.BUILD || "Redline-Review.html").href,
+      );
+      await p.waitForSelector("#workspace:not([inert])");
+      for (const [key, file] of [
+        ["A", previous],
+        ["B", revised],
+      ]) {
+        await p.setInputFiles("#file" + key, path.join(folder, file + ".pdf"));
+        await p.waitForSelector("#setup:not([inert])");
+      }
+      await p.click("#tab-compare");
+      assert.match(await p.textContent("#mapSummary"), mapping);
+      await p.fill("#pages", String(page));
+      await p.click("[data-quality=" + quality + "]");
+      await p.click("#compare");
+      await p.waitForSelector("#summary.show");
+      await p.click("#tab-export");
+      const [csv] = await Promise.all([
+        p.waitForEvent("download"),
+        p.click("#exportCsv"),
+      ]);
+      const { headers, rows } = parseBoq(
+        fs.readFileSync(await csv.path(), "utf8"),
+      );
+      const flags = rows.map((row) =>
+        Object.fromEntries(headers.map((key, i) => [key, row[i]])),
+      );
+      assert.ok(flags.length > 0);
+      assert.ok(
+        flags.every(
+          (f) => f["Sheet status"] === "same" || f.Decision === "Unreviewed",
+        ),
+      );
+      console.log(
+        previous,
+        revised,
+        page,
+        quality,
+        flags.filter((f) => f.Region).length,
+        "regions",
+      );
+      return flags;
+    }
+    await verify(run);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
 test(
   "FDOT public plans, FY 2024-25 to 2025-26",
-  { skip: !folder },
-  async () => {
-    const { chromium } = require("playwright-core");
-    const browser = await chromium.launch({
-      executablePath: process.env.BROWSER,
-      args: ["--disable-brave-extension"],
-    });
-    const errors = [];
-    try {
-      const p = await browser.newPage({
-        offline: true,
-        viewport: { width: 1440, height: 940 },
-      });
-      p.setDefaultTimeout(60000);
-      p.on("pageerror", (e) => errors.push(e.message));
-      p.on("request", (r) => {
-        if (/^https?:/.test(r.url())) errors.push(r.url());
-      });
-      p.on("dialog", (d) => {
-        errors.push(d.message());
-        return d.accept();
-      });
+  { skip: !process.env.FDOT_PDFS },
+  () =>
+    checkFiles(process.env.FDOT_PDFS, async (compare) => {
       async function run(id, page, quality) {
-        await p.goto(
-          pathToFileURL(process.env.BUILD || "Redline-Review.html").href,
-        );
-        await p.waitForSelector("#workspace:not([inert])");
-        for (const [key, year] of [
-          ["A", 25],
-          ["B", 26],
-        ]) {
-          await p.setInputFiles(
-            "#file" + key,
-            path.join(folder, id + "-" + year + ".pdf"),
-          );
-          await p.waitForSelector("#setup:not([inert])");
-        }
-        await p.click("#tab-compare");
-        assert.match(
-          await p.textContent("#mapSummary"),
-          /Sheet ID.*0 A only.*0 B only/,
-        );
-        await p.fill("#pages", String(page));
-        await p.click("[data-quality=" + quality + "]");
-        await p.click("#compare");
-        await p.waitForSelector("#summary.show");
-        await p.click("#tab-export");
-        const [csv] = await Promise.all([
-          p.waitForEvent("download"),
-          p.click("#exportCsv"),
-        ]);
-        const { headers, rows } = parseBoq(
-          fs.readFileSync(await csv.path(), "utf8"),
-        );
-        const flags = rows.map((row) =>
-          Object.fromEntries(headers.map((key, i) => [key, row[i]])),
-        );
+        const flags = await compare(id + "-25", page, quality, id + "-26");
         assert.ok(
           flags.every(
             (f) =>
@@ -73,7 +98,6 @@ test(
               f.Decision === "Unreviewed",
           ),
         );
-        console.log(id, page, quality, flags.length, "regions");
         return flags;
       }
       for (const [quality, scale] of [
@@ -132,9 +156,77 @@ test(
         );
         assert.ok(flags.every((f) => !f["Added tags"] && !f["Removed tags"]));
       }
-      assert.deepEqual(errors, []);
-    } finally {
-      await browser.close();
-    }
-  },
+    }),
+);
+test(
+  "BeagleBone rotation control and revisions, Olimex component changes",
+  { skip: !process.env.SCHEMATIC_PDFS },
+  () =>
+    checkFiles(process.env.SCHEMATIC_PDFS, async (run) => {
+      const mapping = /Sheet ID.*11 paired.*0 A only.*0 B only/;
+      const same = await run(
+        "bbb-26",
+        "1-11",
+        "standard",
+        "rotate-26",
+        mapping,
+      );
+      assert.equal(same.length, 11);
+      same.forEach((f, i) => {
+        assert.equal(f["Previous ID"], "450-5500-001 / " + (i + 1));
+        assert.equal(f["Previous ID"], f["Revised ID"]);
+        assert.equal(f["Sheet status"], "same");
+        assert.ok(!f.Region && !f["Added tags"] && !f["Removed tags"]);
+      });
+      const changed = await run(
+        "bbb-25",
+        "1-11",
+        "standard",
+        "bbb-26",
+        mapping,
+      );
+      assert.ok(
+        changed.some(
+          (f) =>
+            f["Previous ID"] === "450-5500-001 / 8" &&
+            f.Evidence.includes("MEM_MNAND_2GB → MEM_MNAND_4GB"),
+        ),
+      );
+      const footer = changed.filter((f) => f["Previous page"] === "2");
+      assert.deepEqual(footer.map((f) => f["Suggested change"]).sort(), [
+        "Footer date",
+        "Revision changed",
+      ]);
+      assert.ok(footer.every((f) => !f["Added tags"] && !f["Removed tags"]));
+      for (const revised of ["ev-26", "ev2-26"]) {
+        const rows = await run(
+          "ev-25",
+          1,
+          "high",
+          revised,
+          /Page order.*1 paired/,
+        );
+        const values = rows.filter(
+          (f) =>
+            f["Suggested change"] === "Component value changed" &&
+            f.Evidence.includes("R52 · 220k/R0603 → 100k/R0603"),
+        );
+        assert.equal(values.length, 1);
+        assert.ok(Math.abs(+values[0]["Y px"] - 1396) < 10);
+        const parts = rows.filter(
+          (f) =>
+            f["Suggested change"] === "Part number changed" &&
+            f.Evidence.includes("VDA2710NTA(SOT-23) → HX7027(SOT-23)"),
+        );
+        assert.equal(parts.length, 1);
+        if (revised === "ev-26")
+          assert.ok(
+            rows.some(
+              (f) =>
+                f["Suggested change"] === "Revision changed" &&
+                f.Evidence === "Rev: K → Rev: K1",
+            ),
+          );
+      }
+    }),
 );
