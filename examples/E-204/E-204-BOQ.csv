@@ -1,0 +1,4 @@
+Estimate reference,Sheet,Location,Fitting,Description,Unit,Rev A qty,Rev B qty,Rev B unit rate (INR),Rev B amount (INR),Status,Note
+Lighting / 23,E-204,Level 02,L1,Recessed LED panel,each,24,22,2400,52800,Priced,Exclude both replacement points
+Lighting / 24,E-204,Meeting 201 point 201.1,L2,Suspended LED pendant,each,0,1,3600,3600,Priced,Suspension included
+Lighting / 25,E-204,Meeting 206 point 206.4,L2,Suspended LED pendant,each,0,1,,,Pending,Check suspension allowance before pricing

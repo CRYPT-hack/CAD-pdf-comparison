@@ -1,13 +1,13 @@
-# Redline Review for Linux
+# Readline Review for Linux
 
-Local pilot · 0.2.0 · Synthetic examples only until approved
+Local pilot · 0.4.1 · Synthetic examples only until approved
 
 ## Try it in two minutes
 
-1. Run **start** from the portable Redline-Desktop folder or launch Redline Review from the menu after installing the optional Debian package. The app opens its own window. It requires no account or local server.
+1. Run **start** from the portable Redline-Desktop folder or launch Readline Review from the menu after installing the optional Debian package. The app opens its own window. It requires no account or local server.
 2. Create a unique passphrase and keep it in a password manager. There is no recovery feature. Choose **Try sample drawings**.
-3. Mark one region **Confirmed** and choose **Priced**. Leave the estimate line empty. **Next pricing gap** returns to that region. Type *Workshop / 24* and check **Review counts** again. This is a declaration by the reviewer. Verify it against the real estimate separately.
-4. Enter a project name in the library at the top and click **Save snapshot**. Wait for confirmation. Lock, unlock and click **Open**. Check the note, decision and estimate reference. The last completed comparison settings are restored even if the controls were changed later.
+3. Under **Review**, mark one region **Confirmed** and choose **Priced** under **Estimate**. Leave the estimate line empty. **Next pricing gap** returns to that region. Type *Workshop / 24* and check **Export → Review counts** again. This is a declaration by the reviewer. Verify it against the real estimate separately.
+4. Under **Project**, enter a project name in the library at the top and click **Save snapshot**. Wait for confirmation. Lock, unlock and click **Open**. Check the note, decision and estimate reference. The last completed comparison settings are restored even if the controls were changed later.
 5. Each save creates a separate snapshot. **Delete** removes just the selected saved copy after confirmation. The current review stays open in memory. Lock or close to leave it. Deletion cannot clean older backups.
 
 ## Data boundaries

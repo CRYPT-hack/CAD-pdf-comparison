@@ -48,7 +48,7 @@ def tick():
         document.querySelector('#decision')?.value,document.querySelector('#issueRef')?.value,
         document.querySelector('#countsPreview')?.textContent,
         document.querySelector('#results .notice')?.textContent,
-        document.querySelector('#startup')?.textContent,document.querySelector('#counter')?.textContent, document.querySelector('#estimateLine')?.value,document.querySelector('#statusText')?.textContent,window.problem])""", progress)
+        document.querySelector('#startup')?.textContent,document.querySelector('#counter')?.textContent,document.querySelector('#reviewType')?.value, document.querySelector('#estimateLine')?.value,document.querySelector('#statusText')?.textContent,window.problem])""", progress)
     return False
 
 
@@ -65,11 +65,16 @@ def progress(view, result):
             phase = 1
         elif phase == 1 and compared:
             evaluate("""(()=>{
+              if(document.querySelector('#tab-review').getAttribute('aria-selected')!=='true')throw Error("Review tab not selected");
               const set=(id,value,event='input')=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event(event))};
+              set('reviewType','Removed','change');
               set('note','SYNTHETIC secret note 742');set('issueRef','private-12');
               set('decision','Confirmed','change');set('projectName','Demo 743');
+              document.getElementById('tab-estimate').click();
               set('impact','Priced','change');set('estimateLine','Line 623');
+              document.getElementById('tab-compare').click();
               document.getElementById('sensitivity').value='9';
+              document.getElementById('tab-project').click();
               document.getElementById('saveSnapshot').click();
             })()""", None)
             phase = 2
@@ -87,7 +92,9 @@ def progress(view, result):
             assert status.startswith("Opened") and compared
             assert (note,decision,ref) == ('SYNTHETIC secret note 742','Confirmed','private-12')
             assert data[-3]=='Line 623'
-            evaluate("document.querySelector('#showCounts').click()", None)
+            assert data[-4]=='Removed'
+            evaluate("""if(document.getElementById('sensitivity').value!=='6')throw Error('Comparison settings changed');
+                     document.getElementById('tab-export').click();document.querySelector('#showCounts').click()""", None)
             phase = 5
         elif phase == 5 and preview:
             counts=json.loads(preview)

@@ -1,4 +1,4 @@
-"""Redline Review for Linux. Only the bundled offline app can access the library."""
+"""Readline Review for Linux. Only the bundled offline app can access the library."""
 import json
 from pathlib import Path
 import sqlite3
@@ -21,14 +21,14 @@ class Desktop:
         self.vault = Vault(folder or Path(GLib.get_user_data_dir()) / "redline-review")
         self.uri = html.resolve(strict=True).as_uri()
         self.web = None
-        self.window = Gtk.Window(title="Redline Review")
+        self.window = Gtk.Window(title="Readline Review")
         self.icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(
             str(Path(__file__).with_name("icon.svg")), 60, 60, True)
         self.window.set_icon(self.icon)
         self.window.set_default_size(1180, 730)
         self.window.connect("delete-event", self.closing)
         self.window.connect("destroy", lambda *_: Gtk.main_quit())
-        self.header = Gtk.HeaderBar(title="Redline Review", show_close_button=True)
+        self.header = Gtk.HeaderBar(title="Readline Review", show_close_button=True)
         self.lock_button = Gtk.Button(label="Lock library")
         self.lock_button.connect("clicked", self.lock)
         self.header.pack_end(self.lock_button)
@@ -48,7 +48,7 @@ class Desktop:
         return result == Gtk.ResponseType.OK
 
     def closing(self, *_):
-        if self.web and not self.confirm("Close Redline Review?",
+        if self.web and not self.confirm("Close Readline Review?",
                 "Unsaved changes and any separate drawing register will be lost.", "Close"):
             return True
         self.vault.lock()
@@ -223,6 +223,6 @@ class Desktop:
 
 
 if __name__ == "__main__":
-    GLib.set_application_name("Redline Review")
+    GLib.set_application_name("Readline Review")
     app = Desktop()
     Gtk.main()

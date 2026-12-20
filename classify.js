@@ -1,0 +1,454 @@
+// Compare only aligned, co-located PDF runs. A nearby identical label in another
+// bay must never cancel a substitution here. Keep all coordinates in A pixels.
+function alignedText(runs, m) {
+  return runs.map((t) => {
+    const xs = [],
+      ys = [];
+    for (const x of [t.x, t.x + t.w])
+      for (const y of [t.y, t.y + t.h]) {
+        xs.push(m.a * x + m.c * y + m.e);
+        ys.push(m.b * x + m.d * y + m.f);
+      }
+    const x = Math.min(...xs),
+      y = Math.min(...ys);
+    return {
+      text: t.text,
+      x,
+      y,
+      w: Math.max(...xs) - x,
+      h: Math.max(...ys) - y,
+    };
+  });
+}
+function overlap(a, b) {
+  return (
+    Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+  );
+}
+function pairLabels(before, after) {
+  const bins = new Map(),
+    pairs = [],
+    owners = new Map();
+  function index(t) {
+    return [Math.floor((t.x + t.w / 2) / 64), Math.floor((t.y + t.h / 2) / 64)];
+  }
+  for (const t of after) {
+    if (!(t.w > 0 && t.h > 0)) continue;
+    const key = index(t).join();
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(t);
+  }
+  for (const old of before) {
+    if (!(old.w > 0 && old.h > 0)) continue;
+    const [x, y] = index(old);
+    const candidates = [];
+    for (let i = x - 1; i <= x + 1; i++)
+      for (let j = y - 1; j <= y + 1; j++) {
+        for (const next of bins.get([i, j].join()) || []) {
+          if (Math.min(old.h, next.h) < 0.65 * Math.max(old.h, next.h))
+            continue;
+          // A dimension label can shift along its baseline when the span changes.
+          const dimension =
+            /^\d{2,8}$/.test(old.text) &&
+            /^\d{2,8}$/.test(next.text) &&
+            Math.abs(old.y - next.y) < 0.15 * old.h &&
+            Math.abs(old.w - next.w) < 0.25 * old.w;
+          if (
+            overlap(old, next) <
+            (dimension ? 0.35 : 0.55) * Math.max(old.w * old.h, next.w * next.h)
+          )
+            continue;
+          candidates.push(next);
+          owners.set(next, (owners.get(next) || 0) + 1);
+        }
+      }
+    if (candidates.length === 1 && candidates[0].text !== old.text)
+      pairs.push({ old, next: candidates[0] });
+  }
+  return pairs.filter(({ next }) => owners.get(next) === 1);
+}
+function dimensionField(text) {
+  return /^(\d+(?:\.\d+)?(?:\s*['′]\s*-?\s*\d+(?:\.\d+)?)?\s*(?:["″]|mm|cm|ft|in|m))(?:\s+(min|max)\.?)?$/i.exec(
+    text,
+  );
+}
+function labelKind(pair, before, after) {
+  const { old: a, next: b } = pair;
+  const rev = (t, runs) =>
+    /^(REV(?:ISION)?[ .:-]+)[A-Z0-9.-]+$/i.test(t.text) ||
+    (/^[A-Z0-9.-]{1,5}$/.test(t.text) &&
+      runs.some(
+        (r) =>
+          /^REV(?:ISION)?[.:]?$/i.test(r.text) &&
+          Math.abs(r.x + r.w / 2 - t.x - t.w / 2) < Math.max(t.w, r.w) &&
+          r.y + r.h <= t.y + t.h * 0.25 &&
+          t.y - r.y < 3 * t.h,
+      ));
+  if (rev(a, before) && rev(b, after)) return "Revision changed";
+  const left = dimensionField(a.text),
+    right = dimensionField(b.text);
+  if (
+    left &&
+    right &&
+    left[1] === right[1] &&
+    left[2]?.toLowerCase() !== right[2]?.toLowerCase()
+  )
+    return "Dimension qualifier";
+  const number =
+    /^[Ø⌀R]?\s*[+-]?\d+(?:[.,]\d+)?(?:\s*(?:MM|CM|M|°|%|IN|FT|′|″))?$/i;
+  if (number.test(a.text) && number.test(b.text)) return "Value changed";
+  const tag = /^(?=.*[A-Z])(?=.*\d)[A-Z0-9._/-]{2,32}$/i;
+  return tag.test(a.text) && tag.test(b.text) ? "Tag changed" : "Text changed";
+}
+// A field may have several separated glyph changes. Only combine evidence
+// from the same spatially paired field, never from identical text elsewhere.
+function stampKind(text) {
+  if (/^FY\s*\d{4}[-–]\d{2,4}$/i.test(text)) return "Issue year";
+  if (/^\d{1,2}:\d{2}:\d{2}(?:\s*[AP]M)?$/i.test(text)) return "Time";
+  if (/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(text)) return "Date";
+  return "";
+}
+function stampField(pair, w, h) {
+  const kind = stampKind(pair.old.text);
+  if (!kind || kind !== stampKind(pair.next.text)) return "";
+  const edge = (t) => t.x + t.w < w * 0.055 && t.h > t.w * 2;
+  const footer = (t) => t.y > h * 0.9;
+  if (edge(pair.old) && edge(pair.next) && kind !== "Issue year")
+    return "Plot " + kind.toLowerCase();
+  if (footer(pair.old) && footer(pair.next))
+    return kind === "Date" ? "Footer date" : kind;
+  return "";
+}
+function groupStamp(boxes, matched, area, hits) {
+  if (matched.length < 2) return;
+  const pad = Math.max(4, Math.min(area.w, area.h) * 0.5);
+  if (
+    matched.some(
+      (b) =>
+        b.drift ||
+        hits.get(b).length ||
+        b.x < area.x - pad ||
+        b.y < area.y - pad ||
+        b.x + b.w > area.x + area.w + pad ||
+        b.y + b.h > area.y + area.h + pad,
+    )
+  )
+    return;
+  const head = matched[0];
+  for (const b of matched.slice(1)) {
+    const right = Math.max(head.x + head.w, b.x + b.w),
+      bottom = Math.max(head.y + head.h, b.y + b.h);
+    head.x = Math.min(head.x, b.x);
+    head.y = Math.min(head.y, b.y);
+    head.w = right - head.x;
+    head.h = bottom - head.y;
+    head.pixels += b.pixels;
+    boxes.splice(boxes.indexOf(b), 1);
+    hits.delete(b);
+  }
+  matched.length = 1;
+}
+// A second pass catches small glyph edits inside the geometric tolerance.
+// Require actual visible differing ink on an aligned, unambiguous text pair.
+function classifyRegions({
+  boxes,
+  before,
+  after,
+  a,
+  b,
+  comparison,
+  w,
+  h,
+  roi,
+}) {
+  const shortRun = (r) => r.text.length <= 80;
+  const pairs = pairLabels(before.filter(shortRun), after.filter(shortRun));
+  const hits = new Map(boxes.map((box) => [box, []]));
+  for (const pair of pairs) {
+    const { old: t, next: u } = pair;
+    const x = Math.max(0, Math.floor(Math.min(t.x, u.x))),
+      y = Math.max(0, Math.floor(Math.min(t.y, u.y))),
+      endX = Math.min(w, Math.ceil(Math.max(t.x + t.w, u.x + u.w))),
+      endY = Math.min(h, Math.ceil(Math.max(t.y + t.h, u.y + u.h)));
+    const area = { x, y, w: endX - x, h: endY - y };
+    if (area.w <= 0 || area.h <= 0) continue;
+    if (
+      roi &&
+      (x < roi.x * w ||
+        y < roi.y * h ||
+        endX > (roi.x + roi.w) * w ||
+        endY > (roi.y + roi.h) * h)
+    )
+      continue;
+    const matched = boxes.filter((box) => overlap(box, area) > 0);
+    if (matched.length) {
+      if (stampField(pair, w, h)) groupStamp(boxes, matched, area, hits);
+      for (const box of matched) hits.get(box).push(pair);
+      continue;
+    }
+    if (t.text.length > 32 || u.text.length > 32 || area.w * area.h > 100000)
+      continue;
+    let lost = 0,
+      gained = 0,
+      union = 0;
+    for (let row = y; row < endY; row++)
+      for (let col = x; col < endX; col++) {
+        const i = row * w + col;
+        if (a[i] || b[i]) union++;
+        if (a[i] && !b[i]) lost++;
+        if (!a[i] && b[i]) gained++;
+      }
+    // A single changed digit can be a small fraction of a whole value.
+    // Keep the stronger screen for free-form text and require ink in both.
+    const compact = ["Tag changed", "Value changed"].includes(
+      labelKind(pair, before, after),
+    );
+    if (
+      lost + gained < Math.max(4, union * (compact ? 0.04 : 0.08)) ||
+      union === lost ||
+      union === gained
+    )
+      continue;
+    if (boxes.length >= 3000)
+      throw Error(
+        "Too many differences. Check alignment or compare a smaller window.",
+      );
+    const box = {
+      ...area,
+      pixels: lost + gained,
+      drift: false,
+      textPass: true,
+    };
+    // Paint the same directional evidence in Overlay as in the fine text check.
+    for (let row = y; row < endY; row++)
+      for (let col = x; col < endX; col++) {
+        const i = row * w + col;
+        if (a[i] && !b[i]) comparison.oldOnly[i] = 1;
+        if (!a[i] && b[i]) comparison.newOnly[i] = 1;
+      }
+    boxes.push(box);
+    hits.set(box, [pair]);
+  }
+  const isTag = (t) =>
+    !stampKind(t.text) &&
+    /^(?=.*[A-Z])(?=.*\d)[A-Z0-9._/-]{2,24}$/i.test(t.text);
+  const shortLabel = (t) => /^[a-z]{1,3}$/i.test(t.text);
+  const symbolsA = before.filter(shortLabel),
+    symbolsB = after.filter(shortLabel);
+  const tagsA = before.filter(isTag),
+    tagsB = after.filter(isTag);
+  for (const box of boxes) {
+    let added = 0,
+      removed = 0;
+    for (let row = box.y; row < box.y + box.h; row++)
+      for (let col = box.x; col < box.x + box.w; col++) {
+        const i = row * w + col;
+        added += comparison.newOnly[i];
+        removed += comparison.oldOnly[i];
+      }
+    const labels = hits.get(box);
+    const ink = removed + " removed · " + added + " added pixels";
+    if (box.drift) {
+      box.suggestion = "Check alignment";
+      box.evidence =
+        "Long or widespread differences. Verify common reference points.";
+    } else if (
+      labels.length === 1 &&
+      (box.textPass || overlap(labels[0].old, box) > 0.05 * box.w * box.h)
+    ) {
+      const pair = labels[0];
+      box.suggestion = stampField(pair, w, h) || labelKind(pair, before, after);
+      box.evidence = pair.old.text + " → " + pair.next.text;
+      if (box.suggestion === "Tag changed") {
+        const nearby = before.filter(
+          (r) =>
+            /^\d+[.-]\d+$/.test(r.text) &&
+            r.x >= box.x + box.w &&
+            r.x - box.x - box.w < box.w * 0.7 &&
+            Math.abs(r.y + r.h / 2 - box.y - box.h / 2) < box.h * 0.35 &&
+            after.some(
+              (q) => q.text === r.text && overlap(r, q) > 0.65 * r.w * r.h,
+            ),
+        );
+        if (nearby.length === 1) box.evidence += " · near " + nearby[0].text;
+      }
+      if (box.textPass) box.evidence += " · fine text check";
+    } else if (labels.length > 1 || added + removed < 5) {
+      box.suggestion = "Uncertain";
+      box.evidence =
+        labels.length > 1
+          ? "Several labels changed here. Check the crops."
+          : "Very small mark · " + ink;
+    } else {
+      box.suggestion =
+        added && removed ? "Mixed ink" : added ? "Added ink" : "Removed ink";
+      box.evidence = ink;
+      // Require corroborating local tag evidence before attributing fragments
+      // of erased background linework to a predominantly new or removed mark.
+      const inside = (t) => overlap(t, box) > 0.4 * t.w * t.h;
+      if (
+        !roi &&
+        added >= 6 &&
+        removed >= 6 &&
+        Math.min(added, removed) > 0.5 * Math.max(added, removed)
+      ) {
+        const left = symbolsA.filter(inside),
+          right = symbolsB.filter(inside);
+        if (left.length === 1 && right.length === 1) {
+          const u = left[0],
+            v = right[0],
+            shift = Math.hypot(u.x - v.x, u.y - v.y);
+          if (
+            u.text === v.text &&
+            shift > 0.3 * u.h &&
+            shift < 1.5 * u.h &&
+            Math.abs(u.h - v.h) < 0.12 * u.h &&
+            Math.abs(u.w - v.w) < 0.12 * u.w &&
+            box.w * box.h <= 5 * u.w * u.h
+          ) {
+            box.suggestion = "Label shifted";
+            box.evidence =
+              u.text +
+              " · same text at a different position. Check the geometry separately.";
+            continue;
+          }
+        }
+      }
+      const old = tagsA.filter(inside),
+        next = tagsB.filter(inside);
+      if (
+        !roi &&
+        old.length === 1 &&
+        next.length === 1 &&
+        old[0].text === next[0].text &&
+        !overlap(old[0], next[0]) &&
+        added > 24 &&
+        removed > 24 &&
+        Math.min(added, removed) > 0.4 * Math.max(added, removed)
+      ) {
+        box.suggestion = "Possible move";
+        box.evidence =
+          old[0].text + " appears at a different position. Verify both crops.";
+      } else if (!roi && old.length + next.length === 1) {
+        const addition = next.length === 1;
+        const tag = (addition ? next : old)[0];
+        const opposite = addition ? tagsA : tagsB;
+        const dominant = addition ? added : removed,
+          residual = addition ? removed : added;
+        if (
+          dominant >= 12 &&
+          residual < dominant * 0.03 &&
+          !opposite.some((t) => overlap(t, tag) > 0)
+        ) {
+          box.suggestion = addition ? "Tag added" : "Tag removed";
+          box.evidence = tag.text + " · " + ink;
+        }
+      }
+    }
+  }
+  // Don't infer a destination from a partial view or from repeated symbols.
+  if (!roi) {
+    suggestReferences(boxes, before, after);
+    suggestMoves(boxes, comparison, w);
+  }
+  return boxes;
+}
+// A reflowed paragraph can form one large mixed region. Require a stable
+// citation in an overlapping line as an anchor before surfacing a new one.
+function suggestReferences(boxes, before, after) {
+  function references(runs) {
+    const refs = new Map();
+    for (const line of runs) {
+      for (const m of line.text.matchAll(
+        /\b(ASTM|AASHTO|ISO)\s+([A-Z]?)\s*(\d{2,6}(?:[-.]\d+)?)\b/gi,
+      )) {
+        const key = (m[1] + " " + m[2] + m[3]).toUpperCase();
+        if (!refs.has(key)) refs.set(key, []);
+        refs.get(key).push(line);
+      }
+    }
+    return refs;
+  }
+  const a = references(before),
+    b = references(after);
+  const hints = new Map();
+  for (const [src, other, action] of [
+    [b, a, "Added"],
+    [a, b, "Removed"],
+  ]) {
+    for (const [key, lines] of src) {
+      if (other.has(key) || lines.length !== 1) continue;
+      const line = lines[0];
+      const anchored = [...references(lines).keys()].some(
+        (ref) =>
+          src.get(ref).length === 1 &&
+          other.get(ref)?.length === 1 &&
+          overlap(line, other.get(ref)[0]) > 0.6 * line.w * line.h,
+      );
+      if (!anchored) continue;
+      const candidates = boxes.filter(
+        (box) =>
+          box.suggestion === "Mixed ink" &&
+          overlap(box, line) > 0.5 * line.w * line.h,
+      );
+      if (candidates.length !== 1) continue;
+      const [box] = candidates;
+      if (!hints.has(box)) hints.set(box, []);
+      hints.get(box).push(action + " " + key);
+    }
+  }
+  for (const [box, changes] of hints) {
+    box.suggestion = "Specification changed";
+    box.evidence =
+      changes.join(" · ") + " · Check the full note for other edits.";
+  }
+}
+// Only pair exact, translation-equivalent masks with one source and one
+// destination. Both flags remain independently reviewable.
+function suggestMoves(boxes, comparison, w) {
+  const groups = new Map();
+  for (const [index, box] of boxes.entries()) {
+    if (
+      !["Added ink", "Removed ink"].includes(box.suggestion) ||
+      Math.min(box.w, box.h) < 10 ||
+      box.w * box.h > 65536 ||
+      box.pixels < 24
+    )
+      continue;
+    const mask =
+      box.suggestion === "Added ink" ? comparison.newOnly : comparison.oldOnly;
+    const key = [box.w, box.h, box.pixels].join();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ box, index, mask });
+  }
+  for (const group of groups.values()) {
+    if (group.length !== 2 || group[0].mask === group[1].mask) continue;
+    const [a, b] = group;
+    let match = true;
+    for (let y = 0; y < a.box.h && match; y++)
+      for (let x = 0; x < a.box.w; x++) {
+        if (
+          a.mask[(a.box.y + y) * w + a.box.x + x] !==
+          b.mask[(b.box.y + y) * w + b.box.x + x]
+        ) {
+          match = false;
+          break;
+        }
+      }
+    if (!match) continue;
+    for (const [side, other] of [
+      [a, b],
+      [b, a],
+    ]) {
+      side.box.evidence =
+        side.box.suggestion +
+        " · identical shape at region " +
+        (other.index + 1) +
+        ". Verify both locations.";
+      side.box.suggestion = "Possible move";
+    }
+  }
+}
+if (typeof module !== "undefined")
+  module.exports = { classifyRegions, alignedText, pairLabels };

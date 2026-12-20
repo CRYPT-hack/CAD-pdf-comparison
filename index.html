@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Redline Review — drawing revision comparison</title>
+    <title>Readline Review — drawing revision comparison</title>
 
     <script src="https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
@@ -41,16 +41,6 @@
         margin: auto;
         padding: 0 22px;
       }
-      header {
-        padding: 29px 0 13px;
-      }
-      .brand {
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        gap: 18px;
-        flex-wrap: wrap;
-      }
       h1 {
         margin: 0;
         font-size: clamp(27px, 4vw, 39px);
@@ -84,78 +74,14 @@
         border-radius: var(--radius);
         box-shadow: 0 8px 24px #13202c12;
       }
-      .files {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 1px;
-        background: var(--line);
-        border-radius: var(--radius) var(--radius) 0 0;
-        overflow: hidden;
-      }
-      .drop {
-        display: block;
-        min-height: 130px;
-        padding: 19px;
-        background: #fff;
-        cursor: pointer;
-      }
-      .drop:hover,
-      .drop.drag {
-        background: #f7fbfc;
-      }
-      .drop.new.drag {
-        background: #fff7f4;
-      }
       .drop input {
         position: absolute;
         width: 1px;
         height: 1px;
         opacity: 0;
       }
-      .tag {
-        display: inline-block;
-        padding: 3px 7px;
-        border-radius: 4px;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.13em;
-      }
-      .old .tag {
-        color: var(--teal);
-        background: #eaf8f9;
-      }
-      .new .tag {
-        color: #b94713;
-        background: #fff0e8;
-      }
-      .drop strong {
-        display: block;
-        margin-top: 11px;
-        font-size: 16px;
-      }
-      .drop small,
-      .fileinfo {
-        display: block;
-        margin-top: 3px;
-        color: var(--muted);
-      }
-      .fileinfo {
-        margin-top: 10px;
-        font:
-          12px ui-monospace,
-          monospace;
-        word-break: break-word;
-      }
       .error {
         color: var(--red);
-      }
-      .controls {
-        padding: 15px 19px;
-        border-top: 1px solid var(--line);
-        display: flex;
-        align-items: end;
-        gap: 16px;
-        flex-wrap: wrap;
       }
       .control .label {
         display: block;
@@ -547,31 +473,12 @@
           padding: 10px;
         }
       }
-      header.wrap {
-        padding-top: 22px;
-        padding-bottom: 20px;
-      }
-      .brand {
-        align-items: center;
-      }
-      .brand h1 {
-        line-height: 1.2;
-        margin-bottom: 5px;
-      }
-      #mode,
-      #full {
-        color: #006573;
-      }
       #startup {
         padding-bottom: 15px;
       }
       .drop:focus-within {
         outline: 2px solid var(--teal);
         outline-offset: -3px;
-      }
-      #review {
-        margin: 16px 0;
-        scroll-margin-top: 12px;
       }
       .row,
       .pair {
@@ -729,16 +636,6 @@
         font-weight: 700;
         cursor: pointer;
       }
-      .drop {
-        background: linear-gradient(115deg, #fff 65%, #edf7f8);
-      }
-      .drop.new {
-        background: linear-gradient(115deg, #fff 65%, #fff2ea);
-      }
-      .drop:hover,
-      .drop:focus-within {
-        background: #f7fbfc;
-      }
       @media (max-width: 740px) {
         #sampleCard {
           grid-template-columns: 1fr;
@@ -829,28 +726,6 @@
       #acceptMap {
         font-size: 13px;
         font-weight: 600;
-      }
-      .reviewTools {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        align-items: center;
-        padding: 12px 16px;
-        border-top: 1px solid #d6e0e5;
-        background: #f6f9fa;
-      }
-      .reviewTools .button {
-        border: 1px solid #cbd5dc;
-        padding: 7px 10px;
-      }
-      .reviewTools .small {
-        font-size: 12px;
-        color: #385161;
-        flex: 1 1 280px;
-      }
-      #issuePrint:not(:disabled) {
-        background: #06645f;
-        color: white;
       }
       #paper.issueSheet {
         font-family: Arial, system-ui, sans-serif;
@@ -1192,47 +1067,454 @@
         background: #13202c88;
       }
     </style>
+    <link rel="stylesheet" href="ribbon.css" />
   </head>
   <body>
-    <header class="wrap">
-      <div class="brand">
-        <div>
-          <h1>Red<b>line</b> Review</h1>
-          <div class="eyebrow">
-            DRAWING COMPARISON &nbsp; / &nbsp;
-            <span id="mode">LOCAL PROCESSING</span>
-          </div>
-        </div>
-        <button id="demo" disabled class="button primary">
-          Try sample drawings →
-        </button>
-      </div>
-    </header>
     <main class="wrap" id="startup" role="status">Loading PDF tools…</main>
-    <main class="wrap" id="workspace" inert>
-      <section class="panel" id="projects" hidden>
-        <div class="row">
-          <strong>Project library</strong>
-          <select aria-label="Saved snapshots" id="snapshots"></select>
-          <button class="button" id="openSnapshot" disabled>Open</button>
-          <button class="button" id="deleteSnapshot" disabled>Delete</button>
-          <input
-            aria-label="Project name"
-            id="projectName"
-            maxlength="60"
-            placeholder="Name this comparison"
-          />
-          <button class="button primary" id="saveSnapshot">
-            Save snapshot
+    <main id="workspace" inert>
+      <header class="titlebar">
+        <h1>
+          <svg id="productMark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" ><rect width="360" height="360" fill="#f7eedf"/><g transform="translate(27 20)"><path fill="#bd2b20" d="M0 0H144C235 0 286 43 286 111C286 162 252 208 212 221L306 320H186L99 228V191H92V320H0Z"/><path d="M96 19V186M0 181H230A135 139 0 0 0 96 42" fill="none" stroke="#f7eedf" stroke-width="7"/><rect x="79" y="164" width="35" height="35" fill="#bd2b20" stroke="#f7eedf" stroke-width="7"/></g></svg>Readline <span>Review</span>
+        </h1>
+        <div id="documentTitle">New comparison</div>
+        <div class="mode">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 4h18v13H3z M7 21h10 M12 17v4 M9 10l2 2 4-4" /></svg
+          ><span id="mode">LOCAL PROCESSING</span>
+        </div>
+      </header>
+      <div class="tabline">
+        <div role="tablist" aria-label="Tools">
+          <button
+            role="tab"
+            aria-selected="true"
+            tabindex="0"
+            id="tab-project"
+            aria-controls="panel-project"
+          >
+            Project</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            tabindex="-1"
+            id="tab-compare"
+            aria-controls="panel-compare"
+          >
+            Compare</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            tabindex="-1"
+            id="tab-review"
+            aria-controls="panel-review"
+          >
+            Review</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            tabindex="-1"
+            id="tab-estimate"
+            aria-controls="panel-estimate"
+          >
+            Estimate</button
+          ><button
+            role="tab"
+            aria-selected="false"
+            tabindex="-1"
+            id="tab-export"
+            aria-controls="panel-export"
+          >
+            Export
           </button>
         </div>
-        <small class="small"
-          >Each save encrypts both PDFs, the last comparison settings and notes
-          on this device. No autosave. Separate register edits are excluded.
-          Downloads and printouts are unencrypted.</small
+        <button
+          id="collapseRibbon"
+          aria-controls="ribbon"
+          aria-expanded="true"
+          title="Collapse ribbon"
+          aria-label="Collapse ribbon"
         >
-        <p id="projectStatus" role="status"></p>
-      </section>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 15l7-7 7 7" />
+          </svg>
+        </button>
+      </div>
+      <div id="setup">
+        <div id="ribbon">
+          <section
+            id="panel-project"
+            role="tabpanel"
+            aria-labelledby="tab-project"
+            class="tools"
+          >
+            <div class="group">
+              <label class="drop" id="dropA"
+                ><input
+                  id="fileA"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  aria-label="Previous PDF"
+                /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6m-6 4h4" /></svg
+                ><span
+                  ><strong>A · Previous PDF</strong
+                  ><small class="fileinfo" id="infoA"
+                    >Drop or browse</small
+                  ></span
+                ></label
+              ><label class="drop" id="dropB"
+                ><input
+                  id="fileB"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  aria-label="Revised PDF"
+                /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 3h12v14H9z M5 7H3v14h13v-1 M12 7h6m-6 4h4" /></svg
+                ><span
+                  ><strong>B · Revised PDF</strong
+                  ><small class="fileinfo" id="infoB"
+                    >Drop or browse</small
+                  ></span
+                ></label
+              >
+            </div>
+            <div class="group">
+              <button class="tool" id="demo" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 5h18v14H3z M10 9l5 3-5 3z" /></svg
+                ><span>Try sample drawings</span></button
+              ><button class="tool" id="openRegister">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 4h18v16H3z M3 9h18M3 14h18M10 9v11" /></svg
+                ><span>Build register</span>
+              </button>
+            </div>
+            <div class="group">
+              <button class="tool" id="saveSession" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-8h8v8" /></svg
+                ><span>Save notes</span></button
+              ><button class="tool" id="restoreSession" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 17V5h7l3 3h7v2 M3 19l3-7h16l-3 7z" /></svg
+                ><span>Restore notes</span>
+              </button>
+              <input
+                type="file"
+                accept=".json,application/json"
+                hidden
+                id="savedFile"
+              />
+              <div class="toolHint">
+                <strong>Unencrypted JSON</strong
+                ><span id="sessionStatus" role="status"
+                  >Repeat the same comparison to restore saved notes.</span
+                >
+              </div>
+            </div>
+          </section>
+          <section
+            id="panel-compare"
+            role="tabpanel"
+            aria-labelledby="tab-compare"
+            class="tools"
+            hidden
+          >
+            <button class="tool" id="compare" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M11 4H3v16h8m3-16h7v16h-7M11 2v20 M6 8h2M6 12h2 M14 8h4m-4 4h3"
+                /></svg
+              ><span>Compare drawings</span>
+            </button>
+            <div class="group">
+              <div class="control">
+                <span class="label">ALIGNMENT</span>
+                <div class="segments" id="alignment">
+                  <button data-align="page">Page</button
+                  ><button class="active" data-align="auto">Auto</button
+                  ><button data-align="manual">Manual</button>
+                </div>
+              </div>
+              <button class="tool" id="anchors" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M6 5l12 2-4 12z M4 3h4v4H4z M16 5h4v4h-4zM12 17h4v4h-4z"
+                  /></svg
+                ><span>3 anchors</span></button
+              ><button class="tool" id="windowBtn" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 2v15h15M2 7h15v15M11 3h2M4 11v2M21 11v2M11 21h2"
+                  /></svg
+                ><span>Window</span>
+              </button>
+            </div>
+            <div class="group">
+              <div class="control">
+                <span class="label">ROWS</span
+                ><input
+                  class="compact page-range"
+                  id="pages"
+                  value="All"
+                  aria-label="Rows to compare"
+                />
+              </div>
+              <div class="control">
+                <span class="label">DETAIL</span>
+                <div class="segments" id="quality">
+                  <button data-quality="standard">Standard</button
+                  ><button class="active" data-quality="high">High</button
+                  ><button data-quality="ultra">Ultra</button>
+                </div>
+              </div>
+              <div class="control">
+                <span class="label"
+                  >SENSITIVITY <b id="sensitivityValue">6</b></span
+                ><input
+                  id="sensitivity"
+                  type="range"
+                  min="1"
+                  max="10"
+                  value="6"
+                />
+              </div>
+            </div>
+            <div class="checks">
+              <label class="check"
+                ><input id="ignoreMarkup" type="checkbox" /> Ignore red/orange
+                markup</label
+              >
+              <label class="check"
+                ><input id="dimmer" type="checkbox" checked /> Dim unchanged
+                drawing</label
+              >
+            </div>
+          </section>
+          <section
+            id="panel-review"
+            role="tabpanel"
+            aria-labelledby="tab-review"
+            class="tools"
+            hidden
+          >
+            <div class="group" id="view">
+              <button class="tool active" data-view="marked">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M16 4H3v16h18V10M7 9h4M7 14h7M14 6l3 3 5-6" /></svg
+                ><span>Marked sheet</span></button
+              ><button class="tool" data-view="split">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 4h8v16H2z M14 4h8v16h-8z" /></svg
+                ><span>Split review</span></button
+              ><button class="tool" data-view="overlay">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 4h12v12H3z M9 9h12v12H9z" /></svg
+                ><span>Overlay</span>
+              </button>
+            </div>
+            <div class="group">
+              <button class="tool" id="previous">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 12H4m6 6-6-6 6-6" /></svg
+                ><span>Previous</span></button
+              ><button class="tool" id="next">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12h16m-6-6 6 6-6 6" /></svg
+                ><span>Next</span></button
+              ><button class="tool" id="nextOpen">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h12M4 12h8M4 18h7 M16 10l5 5-5 5" /></svg
+                ><span>Next unresolved</span>
+              </button>
+            </div>
+            <div class="group">
+              <button class="tool" id="full">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 10V4h6 M15 4h6v6 M3 14v6h6 M15 20h6v-6" /></svg
+                ><span>Full sheet</span></button
+              ><label class="check"
+                ><input id="showSame" type="checkbox" />Show sheets without
+                flags</label
+              >
+            </div>
+          </section>
+          <section
+            id="panel-estimate"
+            role="tabpanel"
+            aria-labelledby="tab-estimate"
+            class="tools"
+            hidden
+          >
+            <button class="tool" id="nextPrice">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 6h12M4 12h8M4 18h7 M16 10l5 5-5 5" /></svg
+              ><span>Next pricing gap</span>
+            </button>
+            <button class="tool" id="openBoq" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4h18v16H3zM3 9h18M3 14h18M10 9v11" />
+              </svg><span>Check BOQ</span>
+            </button>
+            <div id="pricing" class="group">
+              <label
+                >Pricing status
+                <select id="impact">
+                  <option>Pending</option>
+                  <option>Priced</option>
+                  <option>No cost impact</option>
+                  <option>Awaiting clarification</option>
+                </select>
+              </label>
+              <label
+                >Estimate line or reason<input
+                  id="estimateLine"
+                  maxlength="120"
+                  aria-label="Estimate line or reason"
+                  placeholder="Estimate line or reason"
+                /> </label
+              ><span class="small" id="pricingStatus" role="status"></span>
+            </div>
+          </section>
+          <section
+            id="panel-export"
+            role="tabpanel"
+            aria-labelledby="tab-export"
+            class="tools"
+            hidden
+          >
+            <button class="tool" id="showCounts">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 3v18h18M8 16v-5m5 5V4m5 12V8" /></svg
+              ><span>Review counts</span>
+            </button>
+            <div class="group">
+              <button class="tool" id="issues" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9 M13 5h7m-7 4h5"
+                  /></svg
+                ><span>Issue CSV (0)</span></button
+              ><button class="tool" id="exportCsv" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 4h18v16H3z M3 9h18M3 14h18M10 9v11" /></svg
+                ><span>Review CSV</span>
+              </button>
+            </div>
+            <div class="group">
+              <button class="tool" id="issuePrint" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 8V3h10v5M6 17H3V8h18v9h-3M7 14h10v7H7zM17 11h1"
+                  /></svg
+                ><span>Print issues</span></button
+              ><button class="tool" id="report">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 8V3h10v5M6 17H3V8h18v9h-3M7 14h10v7H7zM17 11h1"
+                  /></svg
+                ><span>Print review</span></button
+              ><button class="tool" id="exportPdf" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M5 12V3h9l5 5v4M14 3v6h5M12 13v9m-4-4 4 4 4-4M5 17v3h1M19 17v3h-1"
+                  /></svg
+                ><span>Marked PDF</span>
+              </button>
+            </div>
+            <div class="toolHint">
+              <strong>Unencrypted files</strong
+              ><span
+                >Issue exports group assigned IDs per sheet and exclude noise.
+                Review CSV includes every flag.</span
+              >
+            </div>
+          </section>
+        </div>
+        <div id="settings">
+          <section class="panel" id="projects" hidden>
+            <div class="row">
+              <strong>Project library</strong>
+              <select aria-label="Saved snapshots" id="snapshots"></select>
+              <button class="button" id="openSnapshot" disabled>Open</button>
+              <button class="button" id="deleteSnapshot" disabled>
+                Delete
+              </button>
+              <input
+                aria-label="Project name"
+                id="projectName"
+                maxlength="60"
+                placeholder="Name this comparison"
+              />
+              <button class="button primary" id="saveSnapshot">
+                Save snapshot
+              </button>
+            </div>
+            <small class="small"
+              >Each save encrypts both PDFs, the last comparison settings and
+              notes on this device. No autosave. Separate register edits are
+              excluded. Downloads and printouts are unencrypted.</small
+            >
+            <p id="projectStatus" role="status"></p>
+          </section>
+          <details id="pairing" hidden>
+            <summary>
+              Sheet matching &nbsp; <span class="mono" id="mapSummary"></span>
+            </summary>
+            <div class="mapHead">
+              <button class="button" id="byId">Match by ID</button
+              ><button class="button" id="byOrder">Page order</button
+              ><span id="mapNote" role="status"></span>
+            </div>
+            <div class="sheetMap">
+              <div class="mapLabels">
+                <b>Row</b><b>Previous</b><b>Revised</b><b>Check</b>
+              </div>
+              <div id="mapping"></div>
+            </div>
+            <p class="mapHelp">
+              Choose a revised page for each row. Selecting a page in use swaps
+              the two assignments. Unused B pages appear below. Changes apply on
+              the next comparison.
+            </p>
+            <label id="acceptMap" hidden
+              ><input id="checkedMap" type="checkbox" /> I checked the pairings
+              and any added or removed sheets.</label
+            >
+          </details>
+        </div>
+      </div>
+      <dialog id="boq" aria-labelledby="boqHeading">
+        <header>
+          <div><strong id="boqHeading">Bill of quantities</strong>
+            <div id="boqTarget"></div>
+          </div>
+          <button id="boqClose" aria-label="Close bill of quantities">×</button>
+        </header>
+        <div class="boqBar">
+          <input hidden type="file" id="boqFile" accept=".csv,text/csv"/>
+          <button id="boqLoad" class="button primary">Open CSV</button>
+          <span id="boqSource">Choose a UTF-8 CSV with a header row, line references and unit rates.</span>
+          <button hidden id="boqClear" class="button">Remove CSV</button>
+        </div>
+        <p id="boqError" role="alert" hidden></p>
+        <div id="boqData" hidden>
+          <div class="boqBar">
+            <label>Reference column<select id="boqRef"></select></label>
+            <label>Unit rate column<select id="boqRate"></select></label>
+            <label>Find a line<input type="search" id="boqSearch" placeholder="Room, item or reference" /></label>
+            <label><span><input type="checkbox" id="boqMissing"/> Blank rates only</span></label>
+          </div>
+          <p id="boqSummary" role="status"></p>
+          <div id="boqScroll">
+            <table aria-label="Estimate lines">
+              <thead><tr><th>Reference</th><th>Line details</th><th>Unit rate</th><th>Review decision</th></tr></thead>
+              <tbody id="boqRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <footer>Check the drawing and the selected columns before linking. Only the reference and your decision go into the review. The CSV stays in memory until removed, compared again or closed.</footer>
+      </dialog>
       <dialog id="vaultBusy">Reading or saving this comparison…</dialog>
       <dialog id="countsDialog" aria-labelledby="countsTitle">
         <h2 id="countsTitle"></h2>
@@ -1250,315 +1532,193 @@
         </button>
         <button class="button" id="closeCounts">Close</button>
       </dialog>
-      <section class="panel" id="setup">
-        <div class="files">
-          <label class="drop old" id="dropA"
-            ><input id="fileA" type="file" accept="application/pdf,.pdf" /><span
-              class="tag"
-              >A · PREVIOUS REVISION</span
-            ><strong>Drop the original drawing PDF</strong
-            ><small>or click to browse</small
-            ><span class="fileinfo" id="infoA"></span
-          ></label>
-          <label class="drop new" id="dropB"
-            ><input id="fileB" type="file" accept="application/pdf,.pdf" /><span
-              class="tag"
-              >B · REVISED DRAWING</span
-            ><strong>Drop the revised drawing PDF</strong
-            ><small>or click to browse</small
-            ><span class="fileinfo" id="infoB"></span
-          ></label>
-        </div>
-        <div class="registerIntro">
-          <div>
-            <b>Drawing register</b
-            ><small
-              >Read title blocks from one or more PDFs. Check the values and
-              export to Excel.</small
-            >
-          </div>
-          <span class="spacer"></span
-          ><button class="button regMain" id="openRegister">
-            Build register ↗
-          </button>
-        </div>
-        <details id="pairing" hidden>
-          <summary>
-            Sheet matching &nbsp; <span class="mono" id="mapSummary"></span>
-          </summary>
-          <div class="mapHead">
-            <button class="button" id="byId">Match by ID</button
-            ><button class="button" id="byOrder">Page order</button
-            ><span id="mapNote" role="status"></span>
-          </div>
-          <div class="sheetMap">
-            <div class="mapLabels">
-              <b>Row</b><b>Previous</b><b>Revised</b><b>Check</b>
-            </div>
-            <div id="mapping"></div>
-          </div>
-          <p class="mapHelp">
-            Choose a revised page for each row. Selecting a page in use swaps
-            the two assignments. Unused B pages appear below. Changes apply on
-            the next comparison.
-          </p>
-          <label id="acceptMap" hidden
-            ><input id="checkedMap" type="checkbox" /> I checked the pairings
-            and any added or removed sheets.</label
-          >
-        </details>
-        <div class="controls">
-          <div class="control">
-            <span class="label">ALIGNMENT</span>
-            <div class="segments" id="alignment">
-              <button data-align="page">Page</button
-              ><button class="active" data-align="auto">Auto</button
-              ><button data-align="manual">Manual</button>
-            </div>
-          </div>
-          <button class="button" id="anchors" disabled>
-            Set 3 anchor points
-          </button>
-          <button class="button" id="windowBtn" disabled>
-            Select compare window
-          </button>
-          <div class="control">
-            <span class="label">ROWS</span
-            ><input
-              class="compact page-range"
-              id="pages"
-              value="All"
-              aria-label="Rows to compare"
-            />
-          </div>
-          <div class="control">
-            <span class="label">DETAIL</span>
-            <div class="segments" id="quality">
-              <button data-quality="standard">Standard</button
-              ><button class="active" data-quality="high">High</button
-              ><button data-quality="ultra">Ultra</button>
-            </div>
-          </div>
-          <div class="control">
-            <span class="label">SENSITIVITY <b id="sensitivityValue">6</b></span
-            ><input id="sensitivity" type="range" min="1" max="10" value="6" />
-          </div>
-          <label class="check"
-            ><input id="ignoreMarkup" type="checkbox" /> Ignore red/orange
-            markup</label
-          >
-          <label class="check"
-            ><input id="dimmer" type="checkbox" checked /> Dim unchanged
-            drawing</label
-          >
-          <span class="spacer"></span
-          ><button class="button primary" id="compare" disabled>
-            Compare drawings
-          </button>
-        </div>
-        <div
-          class="controls"
-          style="
-            border-top: 1px dashed var(--line);
-            padding-top: 11px;
-            padding-bottom: 11px;
-          "
-        >
-          <div class="control">
-            <span class="label">RESULT VIEW</span>
-            <div class="segments" id="view">
-              <button class="active" data-view="marked">Marked sheet</button
-              ><button data-view="split">Split review</button
-              ><button data-view="overlay">Overlay</button>
-            </div>
-          </div>
-          <label class="check"
-            ><input id="showSame" type="checkbox" /> Show sheets without
-            flags</label
-          >
-        </div>
-        <p class="hint">
-          Review the sheet matches first. Check the overlay for doubled lines
-          and use three manual anchors if needed. Verify every candidate against
-          the originals before sign-off.
-        </p>
-      </section>
       <section class="status" id="status">
         <div class="track"><i id="bar"></i></div>
         <p id="statusText"></p>
       </section>
       <p id="stale" class="notice warn" hidden>
-        Sheet pairing changed. The results and downloads below still refer to
-        the previous comparison.
+        Sheet pairing changed. The results and downloads still refer to the
+        previous comparison.
       </p>
-      <section class="summary" id="summary">
-        <span class="mono" id="summaryText"></span><span class="spacer"></span
-        ><button class="button" id="showCounts">Review counts</button
-        ><button class="button" id="issues" disabled>Issue CSV (0)</button
-        ><button class="button" id="issuePrint" disabled>Print issues</button
-        ><button class="button" id="report">Print review</button
-        ><button class="button" id="exportCsv" disabled>Review CSV</button
-        ><button class="button primary" id="exportPdf" disabled>
-          Marked PDF
-        </button>
-      </section>
-      <section class="panel" id="review" hidden>
-        <div class="row">
-          <strong class="mono" id="counter" aria-live="polite"></strong
-          ><span class="spacer"></span
-          ><button class="button" id="previous">← Previous</button
-          ><button class="button" id="next">Next →</button
-          ><button class="button" id="nextOpen">Next unresolved</button>
-        </div>
-        <div class="pair" id="crops"></div>
-        <div class="row">
-          <label
-            >Decision
-            <select id="decision">
-              <option>Unreviewed</option>
-              <option>Confirmed</option>
-              <option>Needs check</option>
-              <option>Noise</option>
-            </select></label
-          >
-          <input
-            id="issueRef"
-            maxlength="32"
-            placeholder="Issue ID, e.g. R01"
-            aria-label="Issue ID"
-            title="Reuse an ID to group related regions on this sheet. Noise is excluded from Issue CSV."
-          />
-          <input
-            type="text"
-            id="note"
-            placeholder="Add a review note…"
-            maxlength="600"
-            aria-label="Review note"
-          /><a id="full">Full sheet ↓</a>
-        </div>
-        <div class="row" id="pricing">
-          <label
-            >Estimate
-            <select id="impact">
-              <option>Pending</option>
-              <option>Priced</option>
-              <option>No cost impact</option>
-              <option>Awaiting clarification</option>
-            </select>
-          </label>
-          <input
-            id="estimateLine"
-            maxlength="120"
-            aria-label="Estimate line or reason"
-            placeholder="Estimate line or reason"
-          />
-          <span class="small" id="pricingStatus" role="status"></span>
-          <button class="button" id="nextPrice">Next pricing gap</button>
-        </div>
-        <p class="mapHelp">
-          Use the same issue ID for related regions on one sheet. Issue CSV
-          groups assigned regions and skips noise. Review CSV keeps every flag.
-        </p>
-        <div class="reviewTools">
-          <button class="button" id="saveSession">Save notes</button
-          ><button class="button" id="restoreSession">Restore notes</button
-          ><input
-            type="file"
-            accept=".json,application/json"
-            hidden
-            id="savedFile"
-          />
-          <span class="small" id="sessionStatus" role="status"
-            >Save a local checkpoint before closing. To restore, repeat the same
-            comparison first.</span
-          >
-        </div>
-      </section>
-      <section class="results" id="results">
-        <article class="card" id="sampleCard">
-          <div>
-            <span class="eyebrow">SAMPLE PROJECT &nbsp; / &nbsp; A-101</span>
-            <h2>Spot three edits in a workshop plan</h2>
-            <p>
-              Compare the two revisions, check each detail up close and print a
-              report with your notes.
-            </p>
-            <button id="startSample">Open the sample →</button>
+
+      <div id="stage">
+        <aside id="navigator" hidden aria-label="Sheet navigation">
+          <div class="panelHead">Sheets <span id="sheetCount"></span></div>
+          <div id="sheetList"></div>
+          <div id="flagGroup" hidden>
+            <div class="panelHead">Regions <span id="flagCount"></span></div>
+            <div id="flagList"></div>
           </div>
-          <svg
-            viewBox="0 0 550 215"
-            role="img"
-            aria-label="Workshop plan with a removed bench, a new circular fixture and a longer desk"
-          >
-            <defs>
-              <pattern
-                id="grid"
-                width="14"
-                height="14"
-                patternUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M14 0H0V14"
-                  fill="none"
-                  stroke="#345062"
-                  stroke-width=".75"
-                />
-              </pattern>
-              <g id="bench" fill="none" stroke="currentColor">
-                <rect width="45" height="22" />
-                <path d="M0 11H45" />
-              </g>
-            </defs>
-            <rect width="550" height="215" fill="url(#grid)" />
-            <g
-              transform="translate(63 30)"
-              stroke="#afc7d7"
-              fill="none"
-              stroke-width="2"
+        </aside>
+        <section class="results" id="results">
+          <article class="card" id="sampleCard">
+            <div>
+              <span class="eyebrow">SAMPLE PROJECT &nbsp; / &nbsp; A-101</span>
+              <h2>Spot three edits in a workshop plan</h2>
+              <p>
+                Compare the two revisions, check each detail up close and print
+                a report with your notes.
+              </p>
+              <button id="startSample">Open the sample →</button>
+            </div>
+            <svg
+              viewBox="0 0 550 215"
+              role="img"
+              aria-label="Workshop plan with a removed bench, a new circular fixture and a longer desk"
             >
-              <path d="M0 0H420V155H0ZM134 0V62M134 86V155M0 87H134" />
-              <g stroke-width="1">
-                <path
-                  d="M134 62H110A24 24 0 0 0 134 86M0 -7V-15M420 -7V-15M0 -11H420M-12 0V155M-16 0H-7M-16 155H-7"
-                />
-                <path stroke-dasharray="6 5" d="M134 -24V180M-30 87H453" />
-              </g>
-              <g color="#bcd1dc">
-                <use href="#bench" x="251" y="25" />
-                <use href="#bench" x="335" y="25" />
-                <use href="#bench" x="167" y="105" />
-                <use href="#bench" x="251" y="105" />
-                <use href="#bench" x="335" y="105" />
-              </g>
-              <g color="#65d4ce" stroke="#65d4ce" stroke-dasharray="4 3">
-                <use href="#bench" x="167" y="25" />
-                <rect x="26" y="111" width="46" height="20" />
-              </g>
-              <g stroke="#ff975b">
-                <circle cx="328" cy="76" r="12" />
-                <path d="M316 76H340M328 64V88M72 111H97V131H72" />
-              </g>
+              <defs>
+                <pattern
+                  id="grid"
+                  width="14"
+                  height="14"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <path
+                    d="M14 0H0V14"
+                    fill="none"
+                    stroke="#345062"
+                    stroke-width=".75"
+                  />
+                </pattern>
+                <g id="bench" fill="none" stroke="currentColor">
+                  <rect width="45" height="22" />
+                  <path d="M0 11H45" />
+                </g>
+              </defs>
+              <rect width="550" height="215" fill="url(#grid)" />
               <g
-                stroke="#ff975b"
-                fill="#ff975b"
-                fill-opacity=".08"
-                stroke-width="1"
+                transform="translate(63 30)"
+                stroke="#afc7d7"
+                fill="none"
+                stroke-width="2"
               >
-                <rect rx="4" x="158" y="16" width="63" height="40" />
-                <rect rx="4" x="307" y="55" width="42" height="42" />
-                <rect rx="4" x="63" y="103" width="42" height="36" />
+                <path d="M0 0H420V155H0ZM134 0V62M134 86V155M0 87H134" />
+                <g stroke-width="1">
+                  <path
+                    d="M134 62H110A24 24 0 0 0 134 86M0 -7V-15M420 -7V-15M0 -11H420M-12 0V155M-16 0H-7M-16 155H-7"
+                  />
+                  <path stroke-dasharray="6 5" d="M134 -24V180M-30 87H453" />
+                </g>
+                <g color="#bcd1dc">
+                  <use href="#bench" x="251" y="25" />
+                  <use href="#bench" x="335" y="25" />
+                  <use href="#bench" x="167" y="105" />
+                  <use href="#bench" x="251" y="105" />
+                  <use href="#bench" x="335" y="105" />
+                </g>
+                <g color="#65d4ce" stroke="#65d4ce" stroke-dasharray="4 3">
+                  <use href="#bench" x="167" y="25" />
+                  <rect x="26" y="111" width="46" height="20" />
+                </g>
+                <g stroke="#ff975b">
+                  <circle cx="328" cy="76" r="12" />
+                  <path d="M316 76H340M328 64V88M72 111H97V131H72" />
+                </g>
+                <g
+                  stroke="#ff975b"
+                  fill="#ff975b"
+                  fill-opacity=".08"
+                  stroke-width="1"
+                >
+                  <rect rx="4" x="158" y="16" width="63" height="40" />
+                  <rect rx="4" x="307" y="55" width="42" height="42" />
+                  <rect rx="4" x="63" y="103" width="42" height="36" />
+                </g>
               </g>
-            </g>
+            </svg>
+          </article>
+        </section>
+
+        <aside id="review" hidden aria-label="Selected change">
+          <div class="panelHead">
+            Selected change <span id="flagIndex"></span>
+          </div>
+          <strong id="counter" aria-live="polite"></strong>
+          <div id="classification" aria-live="polite">
+            <div>Suggested <strong id="suggestion"></strong></div>
+            <div id="evidence"></div>
+          </div>
+          <div class="pair" id="crops"></div>
+          <div class="edit">
+            <label class="typeField">Reviewer classification
+              <select id="reviewType"><option value="">Unclassified</option></select>
+            </label>
+            <label
+              >Decision
+              <select id="decision">
+                <option>Unreviewed</option>
+                <option>Confirmed</option>
+                <option>Needs check</option>
+                <option>Noise</option>
+              </select></label
+            >
+
+            <label
+              >Issue ID<input
+                id="issueRef"
+                maxlength="32"
+                placeholder="e.g. R01"
+                aria-label="Issue ID"
+                title="Reuse an ID to group related regions on this sheet. Noise is excluded from Issue CSV."
+              />
+            </label>
+            <label
+              >Review note<textarea
+                id="note"
+                maxlength="600"
+                rows="2"
+                placeholder="Add a review note…"
+              ></textarea>
+            </label>
+          </div>
+          <button id="pricingLink">
+            <span id="costState">Estimate</span>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12h16m-6-6 6 6-6 6" />
+            </svg>
+          </button>
+        </aside>
+      </div>
+      <footer id="summary" class="summary">
+        <button
+          id="toggleSheets"
+          aria-expanded="true"
+          aria-controls="navigator"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 4h18v16H3z M9 4v16M6 9v1m0 3v1" />
           </svg>
-        </article>
-      </section>
+          Sheets
+        </button>
+        <span id="rowPosition"></span>
+        <span class="mono" id="summaryText"></span>
+        <span class="spacer"></span>
+        <div id="workLeft" role="status">
+          <span id="toReview"></span><span id="gaps"></span
+          ><span id="skipped"></span>
+        </div>
+      </footer>
     </main>
-    <div class="lightbox" id="lightbox">
+    <div
+      class="lightbox"
+      id="lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Zoomed drawing"
+      tabindex="-1"
+    >
       <img id="lightImage" alt="Zoomed drawing" /><span
         >CLICK TO TOGGLE 100% · CLICK BACKGROUND OR ESC TO CLOSE</span
       >
     </div>
-    <div class="modal" id="modal" aria-modal="true" role="dialog">
+    <div
+      class="modal"
+      id="modal"
+      tabindex="-1"
+      aria-label="Comparison settings"
+      aria-modal="true"
+      role="dialog"
+    >
       <div class="modal-box" id="modalContent"></div>
     </div>
     <dialog id="register" aria-labelledby="regHeading">
@@ -1621,6 +1781,9 @@
     <script src="engine.js"></script>
     <script src="register.js"></script>
     <script src="projects.js"></script>
+    <script src="classify.js"></script>
+    <script src="boq.js"></script>
+    <script src="ribbon.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

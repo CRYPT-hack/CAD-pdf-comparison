@@ -58,8 +58,25 @@ function distance(mask, w, h, max) {
     }
   return out;
 }
-function compareInk(a, b, lineA, lineB, w, h, roi, sensitivity = 6) {
-  const radius = sensitivity >= 8 ? 1 : sensitivity <= 3 ? 3 : 2,
+function compareInk(
+  a,
+  b,
+  lineA,
+  lineB,
+  w,
+  h,
+  roi,
+  sensitivity = 6,
+  standard = false,
+) {
+  // Standard has half the linear resolution of High. At the default setting
+  // a 2 px tolerance would erase fine bends still visible in the export.
+  const radius =
+      sensitivity >= 8 || (standard && sensitivity >= 6)
+        ? 1
+        : sensitivity <= 3
+          ? 3
+          : 2,
     wireRadius = Math.max(6, radius + 3),
     da = distance(a, w, h, wireRadius),
     db = distance(b, w, h, wireRadius),
@@ -271,6 +288,46 @@ function drawingId(label, strings) {
   }
   return [...ids][0] || "";
 }
+// Match the printed plan index AND sheet ordinal. A cross-reference or a
+// dimension elsewhere on the page cannot supply a title block identifier.
+// null = no such layout; empty string = layout found but unsafe to infer.
+function indexedSheetId(runs) {
+  const band = runs.filter(
+    (t) => !t.rotated && t.l > 0.55 && t.t > 0.72 && t.b > t.t,
+  );
+  const indices = band.filter((t) => /^INDEX$/i.test(t.s));
+  const sheets = band.filter((t) => /^SHEET$/i.test(t.s));
+  if (!indices.length || !sheets.length) return null;
+  if (indices.length !== 1 || sheets.length !== 1) return "";
+  const index = indices[0],
+    sheet = sheets[0];
+  const center = (t) => (t.l + t.r) / 2;
+  const delta = center(sheet) - center(index);
+  const height = Math.max(index.b - index.t, sheet.b - sheet.t);
+  if (
+    delta < 0.02 ||
+    delta > 0.18 ||
+    Math.abs(index.t - sheet.t) > height * 0.7
+  )
+    return "";
+  const under = (head, t) =>
+    t.t >= head.b &&
+    t.t - head.b < height * 4 &&
+    Math.abs(center(t) - center(head)) < delta * 0.48;
+  const codes = band.filter(
+    (t) => under(index, t) && /^\d{3}[-–]\d{3}$/.test(t.s),
+  );
+  if (codes.length !== 1) return "";
+  const page = band
+    .filter((t) => under(sheet, t) && Math.abs(t.t - codes[0].t) < height)
+    .sort((a, b) => a.l - b.l)
+    .map((t) => t.s)
+    .join("")
+    .replace(/\s+/g, "");
+  const digits = /^(\d{1,3})of(\d{1,3})$/i.exec(page);
+  if (!digits || +digits[1] < 1 || +digits[1] > +digits[2]) return "";
+  return codes[0].s.replace("–", "-") + " / " + Number(digits[1]);
+}
 function suggestPairs(A, B, order = false) {
   const index = (list) => {
     const ids = new Map();
@@ -357,6 +414,19 @@ function evidenceWindow(boxes, pageWidth) {
     width,
   };
 }
+const REVIEW_TYPES = [
+  "Added",
+  "Removed",
+  "Moved",
+  "Resized",
+  "Substitution",
+  "Tag",
+  "Dimension",
+  "Text",
+  "Revision",
+  "Alignment",
+  "Other",
+];
 function validatedEntries(data, key, count) {
   if (data?.format !== "redline-review/1" || data.key !== key)
     throw Error(
@@ -374,6 +444,9 @@ function validatedEntries(data, key, count) {
       !["Confirmed", "Needs check", "Unreviewed", "Noise"].includes(e.decision)
     )
       throw Error("Invalid review record. No changes were applied.");
+    const reviewType = e.reviewType === undefined ? "" : e.reviewType;
+    if (reviewType !== "" && !REVIEW_TYPES.includes(reviewType))
+      throw Error("Invalid change type. No changes were applied.");
     const impact = e.impact === undefined ? "Pending" : e.impact;
     const estimateLine = e.estimateLine === undefined ? "" : e.estimateLine;
     if (
@@ -391,6 +464,7 @@ function validatedEntries(data, key, count) {
       ref: e.ref,
       note: e.note,
       decision: e.decision,
+      reviewType,
       impact,
       estimateLine,
     };
@@ -405,6 +479,7 @@ if (typeof module !== "undefined")
     parsePages,
     csvEscape,
     drawingId,
+    indexedSheetId,
     suggestPairs,
     mappedSheets,
     switchPair,

@@ -152,7 +152,7 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     entries: [{ ...row, extra: true, x: 51 }],
   };
   assert.deepEqual(validatedEntries(data, "hash", 1), [
-    { ...row, impact: "Pending", estimateLine: "" },
+    { ...row, impact: "Pending", estimateLine: "", reviewType: "" },
   ]);
   assert.throws(() => validatedEntries(data, "other", 1), /mismatch/);
   assert.throws(() => validatedEntries(data, "hash", 2), /count/);
@@ -162,6 +162,7 @@ test("checkpoint verification rejects mismatched sources and invalid records", (
     { ref: "a".repeat(33) },
     { decision: "Override" },
     { impact: "Approved" },
+    { reviewType: "invented" },
     { estimateLine: "b".repeat(121) },
   ]) {
     assert.throws(
@@ -287,5 +288,61 @@ test("pricing gaps include unsupported price decisions and unconfirmed flags sta
       estimateLine: "RFI 03",
     }),
     true,
+  );
+});
+
+test("indexed title block, split sheet numbers, invalid and conflicting fields", () => {
+  const { indexedSheetId } = require("./engine.js");
+  const cell = (s, x, y, w = 0.01) => ({
+    s,
+    l: x - w / 2,
+    r: x + w / 2,
+    t: y,
+    b: y + 0.008,
+  });
+  const headers = [cell("INDEX", 0.88, 0.93), cell("SHEET", 0.94, 0.93)];
+  const sheet = [
+    cell("123-045", 0.88, 0.951),
+    cell("1", 0.929, 0.951),
+    cell("of", 0.94, 0.951),
+    cell("3", 0.951, 0.951),
+  ];
+  assert.equal(
+    indexedSheetId([...headers, ...sheet, cell("322-112", 0.8, 0.8)]),
+    "123-045 / 1",
+  );
+  assert.equal(
+    indexedSheetId([...headers, sheet[0], cell("02 of 15", 0.94, 0.951)]),
+    "123-045 / 2",
+  );
+  assert.equal(
+    indexedSheetId([...headers, sheet[0], cell("4 of 2", 0.94, 0.951)]),
+    "",
+  );
+  assert.equal(
+    indexedSheetId([...headers, ...sheet, cell("222-000", 0.884, 0.951)]),
+    "",
+  );
+  assert.equal(indexedSheetId(sheet), null);
+  assert.equal(
+    indexedSheetId(
+      [...headers, ...sheet].map((t) => ({ ...t, rotated: true })),
+    ),
+    null,
+  );
+});
+test("Standard detail searches for fine bends without overriding lower sensitivity", () => {
+  const a = square(100, 100, 12),
+    b = square(102, 100, 12);
+  const diff = (level, standard) =>
+    compareInk(a, b, blank, blank, w, h, null, level, standard).all.some(
+      Boolean,
+    );
+  assert.equal(diff(6, false), false);
+  assert.equal(diff(6, true), true);
+  assert.equal(diff(4, true), false);
+  assert.equal(
+    compareInk(a, b, a, b, w, h, null, 6, true).all.some(Boolean),
+    false,
   );
 });

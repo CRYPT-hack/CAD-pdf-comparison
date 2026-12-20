@@ -11,6 +11,7 @@ function reviewRecord({ box }) {
     ref: box.ref || "",
     note: box.note || "",
     decision: box.decision || "Unreviewed",
+    reviewType: box.reviewType || "",
     impact: box.impact || "Pending",
     estimateLine: box.estimateLine || "",
   };
@@ -95,6 +96,7 @@ function comparisonConfig(state, $) {
 }
 
 function installProjects({
+  ribbon,
   $,
   state,
   changeLocations,
@@ -149,6 +151,7 @@ function installProjects({
       box[name] = e.target.value;
       if (name === "impact") box.estimateLine = "";
       showPricing($, box);
+      ribbon.update();
     });
   }
   $("nextOpen").onclick = () =>
@@ -171,7 +174,7 @@ function installProjects({
   if (!bridge) return;
   $("projects").hidden = false;
   $("mode").textContent = "LOCAL LIBRARY · MANUAL SAVE";
-  $("saveSession").textContent = "Export notes · plain JSON";
+  $("saveSession").querySelector("span").textContent = "Export notes";
   const status = $("projectStatus"),
     select = $("snapshots"),
     title = $("projectName");
@@ -201,7 +204,8 @@ function installProjects({
       status.textContent = err.message || "Library operation failed.";
     } finally {
       $("vaultBusy").close();
-      $("projects").scrollIntoView({ block: "start" });
+      ribbon.select("project");
+      $("projectStatus").scrollIntoView({ block: "nearest" });
     }
   }
   $("vaultBusy").oncancel = (e) => e.preventDefault();
@@ -284,8 +288,9 @@ function installProjects({
       state.roi = c.roi;
       activateAlign(c.alignment);
       state.quality = c.quality;
-      for (const button of $("quality").querySelectorAll("button"))
-        button.classList.toggle("active", button.dataset.quality === c.quality);
+      $("quality")
+        .querySelector('[data-quality="' + c.quality + '"]')
+        .click();
       $("pages").value = c.rows;
       $("sensitivity").value = c.sensitivity;
       $("sensitivityValue").textContent = c.sensitivity;
@@ -315,7 +320,7 @@ function installProjects({
       return (
         "Opened and verified " +
         entries.length +
-        " region records. Scroll down to continue."
+        " region records. Continue in Review."
       );
     });
   $("deleteSnapshot").onclick = () =>
