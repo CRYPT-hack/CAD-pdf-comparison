@@ -202,6 +202,102 @@ function groupField(boxes, matched, area, hits, part) {
   }
   matched.length = 1;
 }
+// Identify complete parenthesized captions on one or two consecutive lines.
+// The previous heading may have moved up to make space for the new text.
+function noteChanges(boxes, before, after) {
+  const key = (s) => s.replace(/\s+/g, " ").toLowerCase();
+  if (!before.length || !after.length) return;
+  const present = new Set(before.map((r) => key(r.text)));
+  const retained = new Set(after.map((r) => key(r.text)));
+  const parts = after.filter(
+    (r) => r.text.endsWith(")") && !r.text.startsWith("("),
+  );
+  const found = new Map();
+  for (const t of after) {
+    if (!t.text.startsWith("(") || present.has(key(t.text)) || t.w < t.h * 4)
+      continue;
+    let note = t.text,
+      tail = null;
+    if (!note.endsWith(")")) {
+      const next = parts.filter(
+        (r) =>
+          r.y > t.y + 0.8 * t.h &&
+          r.y < t.y + 1.9 * t.h &&
+          Math.abs(t.x + t.w / 2 - r.x - r.w / 2) < t.h * 1.5,
+      );
+      if (next.length !== 1) continue;
+      tail = next[0];
+      note += " " + tail.text;
+    }
+    if (
+      note.length < 24 ||
+      note.length > 120 ||
+      note.split(" ").length < 4 ||
+      present.has(key(note))
+    )
+      continue;
+    // A rewrapped or replaced note should not be reported as an insertion.
+    if (
+      before.some(
+        (r) =>
+          r.text.startsWith("(") &&
+          Math.abs(t.y - r.y) < 2 * t.h &&
+          Math.abs(t.x - r.x) < t.w * 0.5 &&
+          !retained.has(key(r.text)),
+      )
+    )
+      continue;
+    const covers = (box, r) => overlap(box, r) > 0.6 * r.w * r.h;
+    const candidates = boxes.filter(
+      (b) =>
+        !b.drift &&
+        covers(b, t) &&
+        (!tail || covers(b, tail)) &&
+        ["Mixed ink", "Added ink", "Text changed", "Uncertain"].includes(
+          b.suggestion,
+        ),
+    );
+    if (candidates.length !== 1) continue;
+    const box = candidates[0];
+    if (box.suggestion === "Text changed") {
+      const old = box.evidence.split(" → ")[0];
+      if (!after.some((r) => r.text === old && overlap(r, box) > 0)) continue;
+    }
+    found.set(box, found.has(box) ? null : note);
+  }
+  for (const [box, note] of found)
+    if (note) {
+      box.suggestion = "Note added";
+      box.evidence = note + " · Check the surrounding detail for other edits.";
+    }
+}
+
+// Match the rest of the callout literally. A PDF font may extract a
+// fractional diameter as an unrelated glyph. Never decode it by guesswork.
+function diameterEvidence(labels) {
+  if (!labels.length || labels.length > 3) return "";
+  const pattern = /^(\d+\s*[~×x]\s*)(\S{1,10})\s*["″]\s*[Ø⌀](.{0,45})$/i;
+  const known = /^(?:\d+(?:\.\d+)?|\d+\/\d+|[¼½¾⅛⅜⅝⅞])$/;
+  const rows = [];
+  for (const { old, next } of labels) {
+    const left = pattern.exec(old.text),
+      right = pattern.exec(next.text);
+    if (
+      !left ||
+      !right ||
+      left[1] !== right[1] ||
+      left[3] !== right[3] ||
+      left[2] === right[2] ||
+      !known.test(right[2])
+    )
+      return "";
+    const from = known.test(left[2])
+      ? left[2] + "″"
+      : "verify old glyph in crop";
+    rows.push(from + " → " + right[2] + "″" + right[3]);
+  }
+  return rows.join(" · ");
+}
 // A second pass catches small glyph edits inside the geometric tolerance.
 // Require actual visible differing ink on an aligned, unambiguous text pair.
 function classifyRegions({
@@ -303,10 +399,17 @@ function classifyRegions({
       }
     const labels = hits.get(box);
     const ink = removed + " removed · " + added + " added pixels";
+    const diameters = diameterEvidence(labels);
     if (box.drift) {
       box.suggestion = "Check alignment";
       box.evidence =
         "Long or widespread differences. Verify common reference points.";
+    } else if (
+      diameters &&
+      labels.every((pair) => overlap(pair.next, box) > 0.04 * box.w * box.h)
+    ) {
+      box.suggestion = "Diameter callout changed";
+      box.evidence = diameters;
     } else if (
       labels.length === 1 &&
       (box.textPass ||
@@ -413,6 +516,7 @@ function classifyRegions({
   // Don't infer a destination from a partial view or from repeated symbols.
   if (!roi) {
     suggestReferences(boxes, before, after);
+    noteChanges(boxes, before, after);
     suggestMoves(boxes, comparison, w);
   }
   return boxes;

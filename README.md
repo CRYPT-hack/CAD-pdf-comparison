@@ -2,7 +2,11 @@
 
 Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
-## Review suggestions · 0.4.2 pilot
+## Review suggestions · 0.4.3 pilot
+
+**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5°. Check the overlay when the scan correction indicator appears. Similar tinted backgrounds can trigger a lower ink threshold. Faint marks can disappear. Repeat at sensitivity 8 or higher to bypass paper and soft-edge filtering, or choose Page to bypass automatic registration.
+
+[Repeat the structural and scan benchmarks](PLAN-CHECKS.md) · [Prepare training data](TRAINING.md)
 
 Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scales before comparing. Use common grid intersections to check alignment, then inspect the split views and overlay. Try [the E-201 exercise](examples/E-201/README.md) for additions, removals, a relocated light and a changed dimension.
 
@@ -19,6 +23,8 @@ Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scal
 | Component value changed | A value and package such as `220k/R0603` changed beside the same local component reference. Check both crops. |
 | Part number changed | Overlapping package-labelled parts changed. Separated glyph edits can share one review flag. |
 | Possible move | A tag shifts in a region with changes in both directions, or a removed and an added shape have identical changed pixels and unique matching dimensions among candidates. Confirm the object identity. |
+| Diameter callout changed | The surrounding count and specification match. Check the original crop when a diameter glyph cannot be decoded. |
+| Note added | A new parenthesized caption appears over changed ink. Check the rest of the detail for other edits. |
 | Specification changed | A changed area overlaps a note with a new or removed standards reference and a shared citation. Read the entire note. |
 | Dimension qualifier | The same measurement has a different Min. or Max. qualifier. |
 | Label shifted | A small letter label moved locally. Check adjacent linework separately. |

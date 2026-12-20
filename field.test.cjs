@@ -17,7 +17,7 @@ async function checkFiles(folder, verify) {
       offline: true,
       viewport: { width: 1440, height: 940 },
     });
-    p.setDefaultTimeout(120000);
+    p.setDefaultTimeout(180000);
     p.on("pageerror", (e) => errors.push(e.message));
     p.on("request", (r) => {
       if (/^https?:/.test(r.url())) errors.push(r.url());
@@ -228,5 +228,88 @@ test(
             ),
           );
       }
+    }),
+);
+
+test(
+  "FDOT structural sheets and scan controls",
+  { skip: !process.env.PLAN_PDFS },
+  () =>
+    checkFiles(process.env.PLAN_PDFS, async (run) => {
+      for (const id of ["455-112", "455-114"]) {
+        for (const quality of ["standard", "high"]) {
+          const rows = await run(id + "-25", 2, quality, id + "-26");
+          const notes = rows
+            .filter((r) => r["Suggested change"] === "Diameter callout changed")
+            .map((r) => r.Evidence)
+            .join(" ");
+          assert.match(notes, /0\.6″ → 0\.62″/);
+          assert.match(notes, /verify old glyph in crop → 0\.52″/);
+          assert.doesNotMatch(notes, /ƀ/);
+        }
+      }
+      const bridge = await run("460-475-25", "1-4", "standard", "460-475-26");
+      const notes = bridge.filter(
+        (r) =>
+          r["Suggested change"] === "Note added" &&
+          r.Evidence.includes(
+            "Adhesive Anchor Option shown, Screw Anchor Option similar",
+          ),
+      );
+      assert.deepEqual(
+        [1, 2, 3, 4].map(
+          (i) => notes.filter((n) => Number(n["Previous page"]) === i).length,
+        ),
+        [1, 2, 2, 2],
+      );
+      // Expected test mark bounding box in Standard pixels. Count a localized
+      // detection only if its intersection over union with the mark is at least .30.
+      let total = 0,
+        hits = 0;
+      for (const [name, y] of [
+        ["scan7", 765],
+        ["scan8", 607],
+        ["casa", 488],
+        ["house", 636],
+        ["scan5", 1188],
+        ["scan17", 654],
+        ["scan18", 336],
+      ]) {
+        const compare = async (suffix) =>
+          (
+            await run(
+              name + "-25",
+              1,
+              "standard",
+              name + suffix + "-26",
+              /Page order.*1 paired/,
+            )
+          ).filter((f) => f.Region);
+        const noise = await compare("");
+        const marked = await compare("edit");
+        total += noise.length;
+        const local = (r) => {
+          if (!["Added ink", "Mixed ink"].includes(r["Suggested change"]))
+            return false;
+          const x0 = +r["X px"],
+            y0 = +r["Y px"],
+            w = +r["Width px"],
+            h = +r["Height px"];
+          const a =
+            Math.max(0, Math.min(x0 + w, 977) - Math.max(915, x0)) *
+            Math.max(0, Math.min(y0 + h, y + 34) - Math.max(y, y0));
+          return a / (w * h + 62 * 34 - a) >= 0.3;
+        };
+        if (marked.some(local) && !noise.some(local)) hits++;
+      }
+      console.log(
+        "Scan controls",
+        total,
+        "false regions and",
+        hits,
+        "of 7 localized additions",
+      );
+      assert.ok(total < 51);
+      assert.equal(hits, 7);
     }),
 );

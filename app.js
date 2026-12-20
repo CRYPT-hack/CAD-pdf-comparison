@@ -568,10 +568,10 @@
       }
     return out;
   }
-  function inkMask(p, w, h, ignoreColour) {
+  function inkMask(p, w, h, ignoreColour, paperCut) {
     const out = new Uint8Array(w * h),
       coloured = new Uint8Array(w * h),
-      cut = 186 + +$("sensitivity").value * 5;
+      cut = paperCut ?? 186 + +$("sensitivity").value * 5;
     for (let n = 0, i = 0; n < out.length; n++, i += 4) {
       if (ignoreColour && markupPixel(p, i)) coloured[n] = 1;
       else if (luminance(p, i) < cut) out[n] = 1;
@@ -1005,8 +1005,17 @@
       b = pad(rb.canvas, w, h),
       pa = pixels(a),
       pb = pixels(b),
-      maskA = inkMask(pa, w, h, options.ignoreMarkup),
-      maskB = inkMask(pb, w, h, options.ignoreMarkup),
+      scan =
+        options.alignment === "auto" &&
+        !options.roi &&
+        !before.length &&
+        !rawB.length,
+      paperCut =
+        scan && options.sensitivity < 8 && !options.ignoreMarkup
+          ? scanPaperCut(pa, pb, options.sensitivity)
+          : undefined,
+      maskA = inkMask(pa, w, h, options.ignoreMarkup, paperCut),
+      maskB = inkMask(pb, w, h, options.ignoreMarkup, paperCut),
       lineA = longLineMask(maskA, w, h),
       lineB = longLineMask(maskB, w, h),
       anchorA = withoutMask(maskA, lineA),
@@ -1030,8 +1039,19 @@
       if (!matrix || !inverse(matrix))
         throw new Error("Choose three non-collinear points on each drawing.");
     }
+    if (scan) {
+      matrix = scanAlignment(maskA, maskB, w, h, matrix) || matrix;
+      if (paperCut) matrix.paperCut = paperCut;
+    }
     const aligned = warp(b, w, h, matrix),
-      maskAligned = inkMask(pixels(aligned), w, h, options.ignoreMarkup),
+      alignedPixels = pixels(aligned),
+      maskAligned = inkMask(
+        alignedPixels,
+        w,
+        h,
+        options.ignoreMarkup,
+        paperCut,
+      ),
       lineAligned = longLineMask(maskAligned, w, h),
       comparison = compareInk(
         maskA,
@@ -1044,18 +1064,29 @@
         options.sensitivity,
         state.quality === "standard",
       ),
-      after = alignedText(rawB, inverse(matrix)),
-      changes = classifyRegions({
-        boxes: flagDrift(changesFromMask(comparison.all, w, h), w, h),
-        before,
-        after,
-        a: maskA,
-        b: maskAligned,
+      after = alignedText(rawB, inverse(matrix));
+    if (matrix.angle && !options.ignoreMarkup && options.sensitivity < 8) {
+      matrix.softEdges = reconcileScanEdges(
         comparison,
+        gray(pa, w, h, false),
+        gray(alignedPixels, w, h, false),
         w,
         h,
-        roi: options.roi,
-      });
+        options.sensitivity,
+        paperCut,
+      );
+    }
+    const changes = classifyRegions({
+      boxes: flagDrift(changesFromMask(comparison.all, w, h), w, h),
+      before,
+      after,
+      a: maskA,
+      b: maskAligned,
+      comparison,
+      w,
+      h,
+      roi: options.roi,
+    });
     await recheckFineMarks(changes, ra, rb, matrix, options);
     const marked = markupCanvas(aligned, changes, options.dimmer),
       overlay = overlayCanvas(
@@ -1087,7 +1118,14 @@
       ((Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) / 2) *
       100
     ).toFixed(2);
-    return "AUTO ALIGN · " + scale + "% SCALE";
+    return (
+      "AUTO ALIGN · " +
+      scale +
+      "% SCALE" +
+      (m.angle ? " · SCAN SKEW " + m.angle.toFixed(2) + "°" : "") +
+      (m.paperCut ? " · TINTED PAPER" : "") +
+      (m.softEdges ? " · " + m.softEdges + " SOFT EDGE PX" : "")
+    );
   }
 
   async function compare() {
@@ -1319,6 +1357,8 @@
         : "") +
       (added ? " · <b>" + added + " ADDED</b>" : "") +
       (removed ? " · <b>" + removed + " REMOVED</b>" : "");
+    if (r.some((item) => item.matrix.angle || item.matrix.paperCut))
+      words += " · SCAN CORRECTION · VERIFY OVERLAY";
     if (state.roi) words += " · WINDOW ACTIVE";
     $("summaryText").innerHTML = words;
     $("summary").classList.add("show");
@@ -1899,6 +1939,11 @@
       ],
     ];
     for (const item of state.results) {
+      const settings =
+        state.settings +
+        (item.matrix.angle || item.matrix.paperCut
+          ? " · " + matrixNote(item.matrix)
+          : "");
       const prefix = [
         state.A.file.name,
         state.B.file.name,
@@ -1913,7 +1958,7 @@
         rows.push([
           ...prefix,
           ...Array(11).fill(""),
-          state.settings,
+          settings,
           ...Array(3).fill(""),
           "",
           "",
@@ -1933,7 +1978,7 @@
           b.h,
           b.tags?.add.join(" | "),
           b.tags?.remove.join(" | "),
-          state.settings,
+          settings,
           b.decision === "Confirmed" ? b.impact || "Pending" : "",
           b.decision === "Confirmed" ? b.estimateLine : "",
           b.decision === "Confirmed" ? (pricingGap(b) ? "Yes" : "No") : "",

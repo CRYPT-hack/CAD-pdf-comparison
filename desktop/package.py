@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "redline-review"
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 LAUNCH = """#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
@@ -32,7 +32,7 @@ def package(html, out, deb):
     portable = out / "Redline-Desktop"
     (portable / "desktop").mkdir(exist_ok=True, parents=True)
     sources = ["desktop/redline.py", "desktop/vault.py", "desktop/icon.svg",
-               "desktop/README.md", "README.md", "RESEARCH.md", "FIELD-CHECKS.md"]
+               "desktop/README.md", "README.md", "RESEARCH.md", "FIELD-CHECKS.md", "PLAN-CHECKS.md", "TRAINING.md"]
     for source in sources:
         shutil.copyfile(ROOT / source, portable / source)
     shutil.copyfile(html, portable / "Redline-Review.html")

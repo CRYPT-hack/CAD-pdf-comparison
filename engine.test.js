@@ -391,3 +391,53 @@ test("overprinted text is read once but nearby copies are independent", () => {
     ["R52", "R52", "R51"],
   );
 });
+test("scan alignment requires distributed ink, validates skew and leaves identical pairs alone", () => {
+  const { scanAlignment } = require("./engine.js"),
+    a = blank.slice(),
+    b = blank.slice();
+  const angle = (0.7 * Math.PI) / 180,
+    c = Math.cos(angle),
+    s = Math.sin(angle);
+  for (let y = 50; y < h - 50; y++)
+    for (let x = 60; x < w - 60; x++) {
+      if (!((x % 39 <= 2 && y % 78 > 14) || (y % 47 <= 2 && x % 53 > 7)))
+        continue;
+      a[y * w + x] = 1;
+      const u = Math.round((x - w / 2) * c - (y - h / 2) * s + w / 2 + 3),
+        v = Math.round((y - h / 2) * c + (x - w / 2) * s + h / 2 - 2);
+      b[v * w + u] = 1;
+    }
+  const page = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const m = scanAlignment(a, b, w, h, page);
+  assert.ok(m && Math.abs(m.angle - 0.7) < 0.18, JSON.stringify(m));
+  assert.ok(Math.abs(m.x - 3) < 0.5 && Math.abs(m.y + 2) < 0.5);
+  assert.equal(scanAlignment(a, a, w, h, page), null);
+  assert.equal(scanAlignment(blank, b, w, h, page), null);
+});
+test("scan correction preserves strong strokes, unsupported weak ink and sensitivity override", () => {
+  const { reconcileScanEdges, scanPaperCut } = require("./engine.js");
+  const paper = (v) => new Uint8Array(800).fill(v);
+  assert.equal(scanPaperCut(paper(220), paper(219), 6), 175);
+  assert.equal(scanPaperCut(paper(220), paper(245), 6), undefined);
+  assert.equal(scanPaperCut(paper(220), paper(221), 8), undefined);
+  const diff = {
+    all: blank.slice(),
+    oldOnly: blank.slice(),
+    newOnly: blank.slice(),
+  };
+  const a = blank.slice().fill(255),
+    b = blank.slice().fill(255);
+  const i = w * 20 + 20;
+  for (const k of [i, i + 10, i + 20]) {
+    diff.all[k] = diff.oldOnly[k] = 1;
+    a[k] = 204;
+  }
+  a[i + 10] = 60;
+  b[i] = b[i + 10] = 221;
+  assert.equal(reconcileScanEdges(diff, a, b, w, h, 8), 0);
+  assert.equal(reconcileScanEdges(diff, a, b, w, h, 6), 1);
+  assert.deepEqual(
+    [diff.oldOnly[i], diff.all[i + 10], diff.all[i + 20]],
+    [0, 1, 1],
+  );
+});

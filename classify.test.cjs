@@ -195,3 +195,18 @@ test("tie a changed component value only to its stable, unique reference", () =>
       "Component value changed",
     );
 });
+test("a corrupt diameter glyph remains unknown and a simultaneous load edit is not called diameter-only", () => {
+  const a = mask([50, 57, 15, 3]),
+    b = mask([57, 50, 3, 15]);
+  const old = label('8 ~ ƀ" Ø, strand at 24 kips'),
+    next = label('8 ~ 0.52" Ø, strand at 24 kips');
+  const hit = detect(a, b, [old], [next])[0];
+  assert.equal(hit.suggestion, "Diameter callout changed");
+  assert.match(hit.evidence, /verify old glyph in crop → 0.52/);
+  assert.doesNotMatch(hit.evidence, /ƀ/);
+  next.text = next.text.replace("24", "26");
+  assert.notEqual(
+    detect(a, b, [old], [next])[0].suggestion,
+    "Diameter callout changed",
+  );
+});
