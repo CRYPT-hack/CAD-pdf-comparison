@@ -1,6 +1,6 @@
 # Training Readline Review
 
-The 0.4.5 app runs deterministic comparisons locally. Its double-resolution scan check is independent of the experimental Python ranker. The app never learns from uploaded files.
+The 0.4.9 app runs deterministic comparisons locally. Its double-resolution scan check is independent of the experimental Python ranker. The app never learns from uploaded files.
 
 ## Verify original files before labeling
 

@@ -1,12 +1,38 @@
 # Readline Review
 
-Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
+Build an Excel drawing register from title blocks, or compare PDF drawings, JPEGs or PNGs and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
-## Review suggestions · 0.4.5 pilot
+## Markup and takeoff
 
-**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5°. Check the overlay when the scan correction indicator appears. Similar tinted backgrounds can trigger a lower ink threshold. At Standard quality, small regions on deskewed sheets get a second check at twice the resolution. When both sheets show nearby strokes or closely matching faint texture at every flagged pixel, the region can be excluded from the queue. Check the overlay for faint changes or marks next to existing lines. Repeat at sensitivity 8 or higher to bypass paper, soft-edge and stroke filtering, or choose Page to bypass automatic registration.
+**Precision tools · 0.7.0**
+Open **Markup → Properties**. A square indicates an endpoint, a triangle a midpoint and an X a crossing. Zoom in to separate nearby targets. Hold Alt to bypass, or clear **Snap to drawing**. The search uses straight PDF segments within eight screen pixels, capped at 80 drawing pixels. Curves, clipped geometry, dense hatching and very short lines may be missed. In a paired review, snapping uses visible positions on the previous drawing as a reference. New lines may require manual placement.
 
-[Repeat the structural and scan benchmarks](PLAN-CHECKS.md) · [Prepare training data](TRAINING.md)
+**Sheet scale** reads selectable scale text such as 1:100 and 1/4″ = 1′-0″. Check the page size and choose **Use printed** to apply a single suggestion. Check a second dimension before relying on it. No automatic application on load. Image-only scans, conflicting scales, NTS, do-not-scale instructions and aligned pairs require manual checks. Measurements use a single scale throughout the active layer. Use separate layers for different scales.
+
+**Export editable PDF** in Properties writes the current sheet with individual standard PDF annotations. Single-page preview exports preserve the original page content as a PDF form. This can include hidden or cropped content. Existing comments are excluded. Comparison exports use the displayed raster. Review files are unencrypted. Measurements and count labels are static in outside readers. To resume editing in Readline, open the original view and select **Load layer** with the editable PDF. This checks the displayed raster and reads back supported geometry and calibration. External editors can strip the required metadata. Save a JSON layer for backup. Do not use the export for redaction.
+
+### Manual tools
+
+1. Select **Project → Open previous** for a single drawing. Its preview covers page 1. For a comparison, load both drawings, compare, then choose a sheet. Enable **Show sheets without flags** to include unchanged pages. In split view the markup surface is the aligned revised image.
+2. Open **Markup → Calibrate**. Drag between two printed dimension ticks as far apart as practical. Hold Shift to constrain a horizontal or vertical drag. Enter a decimal length in mm, cm, m, ft or in. For 17 ft 6 in, enter 17.5 ft. Check a second known dimension across the other axis. The app uses one uniform scale per sheet. Do not use one calibration across details drawn at different scales. Warping, perspective, printer stretch and missing edges can invalidate measurements. Verify the source dimensions before estimating.
+3. **Length** uses two endpoints. For **Path** and **Area**, click corners then press Enter. Backspace removes the most recent corner. Escape cancels. Area accepts a single simple boundary without holes. **Count** places a numbered marker for each click. Recalibrating recomputes existing measurements on the sheet.
+4. Drag to draw an arrow, box, revision cloud, highlight or pen stroke. **Note** starts at the feature and ends at the text. Type a label and press Enter. Select a mark to move it, adjust a square handle, change color or weight, or delete it. Undo and redo are per sheet, up to 50 edits. The left strip also works with the ribbon collapsed.
+5. **Save layer** writes an unencrypted JSON file for the current displayed image. **Load layer** checks that the raster matches exactly. Keep the original, view, resolution and rendering environment. Save a preview layer before replacing files or starting a comparison. Preview annotations do not automatically transfer to a registered review. In a comparison, review checkpoints and encrypted desktop snapshots also retain markups and calibration for the compared sheets.
+6. **Markup → Flat PDF** flattens the active raster and annotations onto a copy. **Markup → CSV** lists each mark, label and quantity, including one row per count. **Export → Marked PDF** includes manual marks on all comparison rows. The flat exports do not preserve CAD geometry, original print scale, selectable text or editable PDF annotations. Keep the editable layer for revisions. Ordinary change reports and issue counts remain separate from manual marks.
+
+## Review suggestions · 0.7.0 pilot
+
+**Photo imports.** Crop to the sheet edges and match the orientation and aspect ratio. Drop a JPEG or PNG onto Previous or Revised. The app flattens the visible pixels onto white, caps the longer side at 6000 pixels and the area at 18 megapixels, and encodes a JPEG in a single-page PDF. The saved project keeps this conversion with the original filename plus .pdf. Keep the original for checking small marks. When either side is a photo, the comparison uses pixels on both sides. A photo has no reliable physical scale. The drawing register still requires PDFs.
+
+**Perspective and bow.** Compare full-page image-only PDFs or a photo pair using Auto and Standard detail. Leave the color filter off. The app checks gradual perspective and smooth curvature, including a stronger single-axis bend. Rendered page sizes must match, with up to 2% height mismatch allowed for photo imports. If **Scan rectified** appears, check the overlay at each corner and the center. Page alignment bypasses the fit.
+
+**Read dimension.** On Compare, select Read dimension to open the first paired sheet. Click the number to zoom. Drag around one horizontal unsigned integer, decimal, proper fraction or mixed number with a white margin. Use Whole sheet to reposition. Repeat for B and verify both previews and units. For another paired sheet with changes, select its region and use Read dimension in this detail. Readings disappear when the dialog closes. Include the whole numerator, slash or fraction bar, denominator and any leading whole number. Exclude dimension lines and adjacent punctuation. Verify signs, vertically printed values and tolerances manually.
+
+**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5° and can fit unequal horizontal and vertical stretch, rotation and shear together. The new fit limits principal stretches to roughly ±2%. If you see **Scale adjusted**, verify printed dimensions and check the overlay. Page alignment lets you review a possible real change in scale. Similar tinted backgrounds can trigger a lower ink threshold. At Standard quality, small regions on deskewed sheets get a second check at twice the resolution. When both sheets show nearby strokes or closely matching faint texture at every flagged pixel, the region can be excluded from the queue. Check the overlay for faint changes or marks next to existing lines. Repeat at sensitivity 8 or higher to bypass paper, soft-edge and stroke filtering, or choose Page to bypass automatic registration.
+
+**Check dimensions.** The app reports page-size differences and scale adjustments even when no regions are found. For image-only scans, check the marked dimension against the original, since a global design change and a printer setting can produce the same image. Raster readings are manual prompts only and never replace a comparison result.
+
+[Open the interactive scan lab](scan-lab.html) · [How the math works](SCAN-MATH.md) · [Repeat the structural and scan benchmarks](PLAN-CHECKS.md) · [Prepare training data](TRAINING.md)
 
 Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scales before comparing. Use common grid intersections to check alignment, then inspect the split views and overlay. Try [the E-201 exercise](examples/E-201/README.md) for additions, removals, a relocated light and a changed dimension.
 
@@ -26,6 +52,10 @@ Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scal
 | Diameter callout changed | The surrounding count and specification match. Check the original crop when a diameter glyph cannot be decoded. |
 | Note added | A new parenthesized caption appears over changed ink. Check the rest of the detail for other edits. |
 | Specification changed | A changed area overlaps a note with a new or removed standards reference and a shared citation. Read the entire note. |
+| Dimension changed | Two aligned, unit-bearing PDF labels give different nominal lengths. Check each crop and drawing units. |
+| Dimension notation | Equivalent nominal lengths are written differently. Check precision and tolerances. |
+| Dimension range | A stacked fractional inch callout gained or lost an endpoint. Verify any unreadable glyph. |
+| Scan coverage | Most affected pixels touch a page boundary after alignment. Inspect uncropped originals. |
 | Dimension qualifier | The same measurement has a different Min. or Max. qualifier. |
 | Label shifted | A small letter label moved locally. Check adjacent linework separately. |
 | Plot date, plot time, footer date or issue year | A margin or footer field changed. Several pieces of the same field can share a flag. |
@@ -35,6 +65,14 @@ Use two exported PDF sets. Check the issue dates, sheet numbers and drawing scal
 When the document number and sheet ordinal resolve to a unique orientation with a clear majority of upright text, comparison turns a sideways schematic to match the printed title block. The sheet card shows each applied turn. Verify the pairing and orientation before adding notes. See the [schematic checks](FIELD-CHECKS.md#schematic-checks--042).
 
 Scanned or outlined text may produce only ink suggestions. Selectable text, masking, raster resolution and offset labels affect results. Test on approved examples from each drawing source before relying on a workflow. The included examples are synthetic and cannot establish field accuracy.
+
+## Desktop workspace
+
+Start with **Compare sample**, or load files with **Open previous** and **Open revised**. The initial thumbnails show each input’s first sheet. They switch to the reviewed sheets after comparison. Check **Show sheets without flags** to include unchanged sheets. Under **?**, the original workshop sample remains available for older review checkpoints.
+
+Drag a side panel divider to resize it. Double-click it to reset. In the drawing, use the mouse wheel to zoom and **H** to pan. **V** returns to selection. **0** fits the sheet, **W** fits its width and **Ctrl + F1** toggles the command ribbon. Zoom percentages are relative to the fitted sheet and do not represent the printed scale.
+
+Use **L** for the change list. Filter by decision and select a row to move to that region. Use Left and Right to move between regions when outside a form or ribbon tab. In the inspector, compare the two crops and record your decision. A suggested classification always needs human verification.
 
 ## Estimator ribbon
 
@@ -64,13 +102,15 @@ Choose **Confirmed**, then **Priced** and write the estimate line, or **No cost 
 
 ## Try the offline build
 
+The editable writer is bundled from pdf-lib 1.17.1 with its transitive license notices in `vendor/`. To regenerate the cached writer only, run `node bundle-pdf.cjs` with locally installed pdf-lib 1.17.1, @pdf-lib/standard-fonts 1.0.0, @pdf-lib/upng 1.0.1, tslib 1.14.1 and pako 1.0.11. The normal build reads the cached writer without npm.
+
 Run `python3 build.py` in this directory with Python 3.10 or newer and an internet connection. The builder downloads jsPDF 4.2.1, PDF.js 6.5.438 and ExcelJS 4.4.0 from npm, verifies the pinned SHA-512 digests and embeds their scripts and license texts. To build offline, supply `--cache DIRECTORY` containing the archives named `jspdf.tgz`, `pdfjs-dist.tgz` and `exceljs.tgz`.
 
-Open **Redline-Review.html** in a current Chromium browser. Choose **Try sample drawings** to compare two synthetic workshop plans. Look for a removed bench, a new circular fixture and a longer office desk. The single file works offline. The development version in `index.html` still loads its libraries from a CDN and needs the adjacent JavaScript files.
+Open **Redline-Review.html** in a current Chromium browser. Choose **Compare sample** to compare two synthetic workshop plans. Look for a removed bench, a new circular fixture and a longer office desk. The single file works offline. The development version in `index.html` still loads its libraries from a CDN and needs the adjacent JavaScript files.
 
 ## Build a drawing register
 
-Open **Build register → Try six sheets**. Two sheets have the same BR-103 ID with different revisions, and BR-105 has no revision. Turn on **Exceptions only** to inspect those three rows. Download the example with **Sample PDF**. The set is fictional.
+Open **Drawing register → Try six sheets**. Two sheets have the same BR-103 ID with different revisions, and BR-105 has no revision. Turn on **Exceptions only** to inspect those three rows. Download the example with **Sample PDF**. The set is fictional.
 
 1. Use **Open PDFs** to select a consistent batch, or **Use loaded PDFs** for the current comparison files. There is no need to supply two revisions to make a register.
 2. Choose a field and drag around the value alone. Repeat for up to four fields. Use the name box to adjust column headings. The first box is the drawing identifier used for duplicate checks. Leave out any fields you do not need.
