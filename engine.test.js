@@ -472,3 +472,33 @@ test("double-resolution evidence must support every candidate pixel on both scan
   diff.all[0] = 1;
   assert.equal(check({ x: 0, y: 0 }), false);
 });
+
+test("weak scan texture requires local contrast and rejects lost or added ink", () => {
+  const { corroboratedStroke } = require("./engine.js");
+  const w = 18,
+    h = 18,
+    i = 8 * w + 8,
+    j = 16 * w * 2 + 16;
+  const a = new Uint8Array(4 * w * h).fill(193),
+    b = a.slice();
+  const diff = { all: new Uint8Array(w * h), oldOnly: new Uint8Array(w * h) };
+  diff.all[i] = 1;
+  const box = { x: 8, y: 8, w: 1, h: 1, pixels: 1 };
+  const matches = () => corroboratedStroke(box, diff, w, h, a, b, 180);
+  a[j] = 181;
+  assert.equal(matches(), false);
+  b[j] = 179;
+  assert.equal(matches(), true);
+  b[j] = 145;
+  assert.equal(matches(), false);
+  b[j] = 179;
+  b[j + 1] = 150;
+  assert.equal(matches(), false);
+  b.fill(185);
+  b[j] = 173;
+  assert.equal(matches(), false);
+  diff.oldOnly[i] = 1;
+  b.fill(193);
+  b[j] = 179;
+  assert.equal(matches(), true);
+});

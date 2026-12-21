@@ -2,6 +2,8 @@
 const { chromium } = require("playwright-core"),
   fs = require("fs"),
   { pathToFileURL } = require("url");
+// Optional second set. Use a fresh folder because filenames are shared.
+const fineMarks = process.env.FINE_MARKS === "1";
 (async () => {
   const b = await chromium.launch({
     executablePath: process.env.BROWSER,
@@ -29,7 +31,7 @@ const { chromium } = require("playwright-core"),
         throw Error("Incomplete " + file);
       for (const v of [0, 1, 2]) {
         const data = await p.evaluate(
-          async ({ src, angle, v }) => {
+          async ({ src, angle, v, fineMarks }) => {
             const img = new Image();
             img.src = src;
             await img.decode();
@@ -44,7 +46,14 @@ const { chromium } = require("playwright-core"),
             ctx.translate(w / 2 + (v ? 7 : 0), h / 2 + (v ? -5 : 0));
             ctx.rotate(((v ? angle : 0) * Math.PI) / 180);
             ctx.drawImage(img, -w * 0.47, -h * 0.47, w * 0.94, h * 0.94);
-            if (v === 2) {
+            if (v === 2 && fineMarks) {
+              // The canvas origin was moved to the sheet center above.
+              // A fine cross offset by (36,180) from the center becomes a
+              // 19x19 symbol offset by (22.5,112.5) at Standard quality.
+              ctx.fillStyle = "#666";
+              ctx.fillRect(21, 178, 30, 4);
+              ctx.fillRect(34, 165, 4, 30);
+            } else if (v === 2) {
               ctx.fillStyle = "black";
               ctx.fillRect(w * 0.11, h * 0.1, 100, 9);
               ctx.fillRect(w * 0.11, h * 0.1, 9, 55);
@@ -65,7 +74,8 @@ const { chromium } = require("playwright-core"),
             return doc.output("datauristring").split(",")[1];
           },
           {
-            angle,
+            fineMarks,
+            angle: fineMarks ? -angle * 1.17 : angle,
             v,
             src:
               "data:image/" +

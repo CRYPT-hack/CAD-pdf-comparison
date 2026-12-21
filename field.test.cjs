@@ -309,7 +309,73 @@ test(
         hits,
         "of 7 localized additions",
       );
-      assert.ok(total < 18);
+      assert.ok(total <= 6);
       assert.equal(hits, 7);
+    }),
+);
+
+test(
+  "Fine scan marks in both directions",
+  { skip: !process.env.FINE_PDFS },
+  () =>
+    checkFiles(process.env.FINE_PDFS, async (run) => {
+      let noiseCount = 0,
+        hits = 0;
+      // The fixture places the cross relative to the center. For reverse
+      // comparisons the marked image is the reference, so include its offset.
+      for (const [name, height, angle] of [
+        ["scan17", 1745, 0.55],
+        ["scan5", 3168, -0.35],
+        ["scan18", 897, 0.7],
+        ["scan7", 2040, -0.48],
+        ["scan8", 1619, 0.42],
+        ["house", 1697, -0.55],
+        ["casa", 1301, 0.36],
+      ]) {
+        const check = async (a, b) =>
+          (
+            await run(name + a, 1, "standard", name + b, /Page order.*1 paired/)
+          ).filter((f) => f.Region);
+        const noise = await check("-25", "-26");
+        noiseCount += noise.length;
+        for (const reverse of [false, true]) {
+          const angleRad = reverse ? (-1.17 * angle * Math.PI) / 180 : 0;
+          const sin = Math.sin(angleRad),
+            cos = Math.cos(angleRad);
+          const cx = (1200 + (reverse ? 7 : 0) + 36 * cos - 180 * sin) * 0.625;
+          const cy =
+            (height / 2 - (reverse ? 5 : 0) + 36 * sin + 180 * cos) * 0.625;
+          const near = (r) => {
+            const x = +r["X px"],
+              y = +r["Y px"],
+              w = +r["Width px"],
+              h = +r["Height px"];
+            return (
+              w <= 40 &&
+              h <= 40 &&
+              Math.abs(x + w / 2 - cx) <= 10 &&
+              Math.abs(y + h / 2 - cy) <= 10
+            );
+          };
+          const rows = reverse
+            ? await check("edit-26", "-25")
+            : await check("-25", "edit-26");
+          const expected = reverse ? "Removed ink" : "Added ink";
+          if (
+            !noise.some(near) &&
+            rows.some((r) => near(r) && r["Suggested change"] === expected)
+          )
+            hits++;
+        }
+      }
+      console.log(
+        "Fine marks",
+        noiseCount,
+        "false regions and",
+        hits,
+        "of 14 directional hits",
+      );
+      assert.ok(noiseCount <= 8);
+      assert.equal(hits, 14);
     }),
 );

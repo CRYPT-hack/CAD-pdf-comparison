@@ -1,6 +1,18 @@
 # Training Readline Review
 
-The 0.4.4 app runs deterministic comparisons locally. Its double-resolution scan check is independent of the experimental Python ranker. The app never learns from uploaded files.
+The 0.4.5 app runs deterministic comparisons locally. Its double-resolution scan check is independent of the experimental Python ranker. The app never learns from uploaded files.
+
+## Verify original files before labeling
+
+Keep an inventory under the private data directory with one row per pair. Run `python3 training/intake.py /private/inventory.csv`. This check uses only the Python standard library and reads originals without rendering them.
+
+```csv
+pair_id,discipline,group,review,split,title,creator,license,license_url,rights_source,file_a,sha256_a,source_a,version_a,file_b,sha256_b,source_b,version_b
+```
+
+Use relative file paths, full SHA-256 digests, original URLs, release IDs or upload times, and the source of each license. Record the collection license and, when present, include file-specific license and license_url columns with _a and _b suffixes. Respect each original notice. The verifier checks for supported Creative Commons deed links, file integrity, duplicate and reversed pairs, and exact originals or groups leaking between active splits. It cannot establish ownership, assess visible differences, or detect every near duplicate. Inspect the source and terms first. Retain all credits and any file-specific notices.
+
+New pairs start with both review and split set to pending. A valid inventory row is not an answer key. Keep published plan illustrations, electrical schematics and other disciplines separate in reports. Group related revisions by author and project before accepting any split. Keep simulated noise out of the real-pair count.
 
 ## Run the offline experiment
 

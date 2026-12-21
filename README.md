@@ -2,9 +2,9 @@
 
 Build an Excel drawing register from title blocks, or compare two PDF drawing sets and print a change report. This pilot runs locally. No AI account, API key or server is required.
 
-## Review suggestions · 0.4.4 pilot
+## Review suggestions · 0.4.5 pilot
 
-**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5°. Check the overlay when the scan correction indicator appears. Similar tinted backgrounds can trigger a lower ink threshold. At Standard quality, small regions on deskewed sheets get a second check at twice the resolution. When both sheets show nearby strokes at every flagged pixel, the region can be excluded from the queue. Check the overlay for faint changes or marks next to existing lines. Repeat at sensitivity 8 or higher to bypass paper, soft-edge and stroke filtering, or choose Page to bypass automatic registration.
+**Scanned sheets.** Auto checks full sheets without selectable text for small rotations up to 1.5°. Check the overlay when the scan correction indicator appears. Similar tinted backgrounds can trigger a lower ink threshold. At Standard quality, small regions on deskewed sheets get a second check at twice the resolution. When both sheets show nearby strokes or closely matching faint texture at every flagged pixel, the region can be excluded from the queue. Check the overlay for faint changes or marks next to existing lines. Repeat at sensitivity 8 or higher to bypass paper, soft-edge and stroke filtering, or choose Page to bypass automatic registration.
 
 [Repeat the structural and scan benchmarks](PLAN-CHECKS.md) · [Prepare training data](TRAINING.md)
 

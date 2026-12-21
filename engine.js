@@ -266,9 +266,40 @@ function reconcileScanEdges(diff, grayA, grayB, w, h, sensitivity, paperCut) {
   }
   return count;
 }
-// A dark fragment can disappear at a sampling boundary. Remove a candidate
-// only if the same stroke is visible on both original pages at 2x. Check
-// every flagged pixel and preserve the entire box on any disagreement.
+function similarScanTexture(src, other, origin, stride, threshold) {
+  // JPEG and resampling can push very faint shared texture across the ink cut.
+  // Require the same local tone and contrast on both sides. A single different
+  // dark pixel or a consistent gain/loss of ink vetoes the entire match.
+  let loA = 255,
+    loB = 255,
+    hiA = 0,
+    hiB = 0,
+    absolute = 0,
+    signed = 0;
+  for (let v = -2; v <= 3; v++)
+    for (let u = -2; u <= 3; u++) {
+      const j = origin + v * stride + u;
+      const left = src[j],
+        right = other[j],
+        delta = left - right;
+      if (Math.abs(delta) > 24) return false;
+      signed += delta;
+      absolute += Math.abs(delta);
+      loA = Math.min(loA, left);
+      hiA = Math.max(hiA, left);
+      loB = Math.min(loB, right);
+      hiB = Math.max(hiB, right);
+    }
+  return (
+    Math.max(loA, loB) <= threshold + 6 &&
+    Math.abs(loA - loB) <= 12 &&
+    Math.min(hiA - loA, hiB - loB) >= 10 &&
+    absolute <= 36 * 8 &&
+    Math.abs(signed) <= 36 * 4
+  );
+}
+// Check every flagged pixel on both original pages at 2x. Preserve the
+// entire candidate if any stroke or texture lacks a counterpart.
 function corroboratedStroke(box, diff, w, h, a, b, threshold) {
   if (box.drift || box.pixels > 128 || box.w * box.h > 12000) return false;
   const stride = 2 * w;
@@ -295,11 +326,18 @@ function corroboratedStroke(box, diff, w, h, a, b, threshold) {
           maxB = Math.max(maxB, other[j]);
         }
       if (
-        minA > threshold ||
-        minB > threshold + 10 ||
-        maxA - minA < 18 ||
-        maxB - minB < 18 ||
-        minB - minA > 45
+        (minA > threshold ||
+          minB > threshold + 10 ||
+          maxA - minA < 18 ||
+          maxB - minB < 18 ||
+          minB - minA > 45) &&
+        !similarScanTexture(
+          src,
+          other,
+          2 * y * stride + 2 * x,
+          stride,
+          threshold,
+        )
       )
         return false;
       seen++;
