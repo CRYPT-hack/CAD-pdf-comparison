@@ -68,10 +68,121 @@ function pairLabels(before, after) {
   }
   return pairs.filter(({ next }) => owners.get(next) === 1);
 }
+// Compare the printed value independently of geometric registration. A
+// unitless number might be a part ID or count. Never infer units from pixels.
 function dimensionField(text) {
-  return /^(\d+(?:\.\d+)?(?:\s*['′]\s*-?\s*\d+(?:\.\d+)?)?\s*(?:["″]|mm|cm|ft|in|m))(?:\s+(min|max)\.?)?$/i.exec(
-    text,
-  );
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[′’]/g, "'")
+    .replace(/[″”]/g, '"')
+    .replace(
+      /[¼½¾⅛⅜⅝⅞]/g,
+      (ch) =>
+        " " +
+        {
+          "¼": "1/4",
+          "½": "1/2",
+          "¾": "3/4",
+          "⅛": "1/8",
+          "⅜": "3/8",
+          "⅝": "5/8",
+          "⅞": "7/8",
+        }[ch],
+    )
+    .trim();
+  const m =
+    /^(?:(\d{1,7})\s*'\s*-?\s*)?(?:(\d{1,8}(?:\.\d{1,7})?|\.\d{1,7})|(?:(\d{1,7})[ -]+)?(\d{1,4})\/(\d{1,4}))\s*(mm|cm|m|in|ft|'|")\s*(?:(min|max)\.?)?$/.exec(
+      normalized,
+    );
+  if (!m) return null;
+  const [, feet, num, whole, top, bottom, unit, qualifier] = m;
+  if (top && (!(+bottom > +top) || !+top)) return null;
+  const amount = num ? +num : +(whole || 0) + top / bottom;
+  if (feet && (!['"', "in"].includes(unit) || amount >= 12)) return null;
+  const mm =
+    +(feet || 0) * 304.8 +
+    amount *
+      { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, "'": 304.8, '"': 25.4 }[
+        unit
+      ];
+  return { mm, qualifier };
+}
+function measurementKind(left, right) {
+  if (!left || !right) return "";
+  const roundoff = 8 * Number.EPSILON * Math.max(1, left.mm, right.mm);
+  if (Math.abs(left.mm - right.mm) > roundoff) return "Dimension changed";
+  return left.qualifier !== right.qualifier
+    ? "Dimension qualifier"
+    : "Dimension notation";
+}
+
+// Some CAD fonts export the numerator, denominator and inch symbol as
+// three different runs. An appended limit may even be an unmapped glyph.
+// Require a stable stacked fraction on both sides and a visible extension.
+function rangeChanges(boxes, before, after) {
+  const range = /^["″]\s*[-–]\s*(\S{1,10})\s*["″]$/;
+  function stacked(q, runs) {
+    const digits = runs.filter(
+      (t) =>
+        /^\d{1,2}$/.test(t.text) &&
+        t.h >= 0.45 * q.h &&
+        t.h <= q.h &&
+        t.x < q.x &&
+        t.x >= q.x - 2 * q.h &&
+        Math.abs(t.y - q.y) < q.h,
+    );
+    if (digits.length !== 2) return "";
+    const [n, d] = digits.sort((a, b) => a.x - b.x);
+    if (
+      +d.text <= +n.text ||
+      !+n.text ||
+      d.y - n.y < q.h * 0.3 ||
+      Math.abs(n.x + n.w - d.x) > 0.4 * q.h ||
+      Math.abs(d.x + d.w - q.x) > 0.4 * q.h
+    )
+      return "";
+    return n.text + "/" + d.text + "″";
+  }
+  for (const [from, to, added] of [
+    [before, after, true],
+    [after, before, false],
+  ]) {
+    for (const q of to) {
+      const match = range.exec(q.text);
+      if (!match || q.h <= 0 || q.w < 2 * q.h) continue;
+      const prev = from.filter(
+        (t) =>
+          /^["″]$/.test(t.text) &&
+          Math.abs(t.x - q.x) < 0.22 * q.h &&
+          Math.abs(t.y - q.y) < 0.25 * q.h &&
+          Math.abs(t.h - q.h) < 0.2 * q.h,
+      );
+      if (prev.length !== 1) continue;
+      const value = stacked(prev[0], from);
+      if (!value || value !== stacked(q, to)) continue;
+      const extension = { ...q, x: q.x + prev[0].w, w: q.w - prev[0].w };
+      const candidates = boxes.filter(
+        (b) =>
+          !b.drift &&
+          b.suggestion === (added ? "Added ink" : "Removed ink") &&
+          b.w * b.h < 5 * q.w * q.h &&
+          overlap(b, extension) > 0.35 * extension.w * q.h,
+      );
+      if (candidates.length !== 1) continue;
+      const box = candidates[0],
+        endpoint = match[1] + '"';
+      box.suggestion = "Dimension range";
+      box.evidence =
+        value +
+        " · " +
+        (added ? "range added" : "range removed") +
+        " · " +
+        (dimensionField(endpoint)
+          ? "other limit " + endpoint
+          : "verify unreadable limit in crop");
+    }
+  }
 }
 // A value is tied to a component only if the same local reference survives
 // at both positions. A second resistor with the old value may be unchanged.
@@ -123,13 +234,8 @@ function labelKind(pair, before, after) {
   if (partField(pair)) return "Part number changed";
   const left = dimensionField(a.text),
     right = dimensionField(b.text);
-  if (
-    left &&
-    right &&
-    left[1] === right[1] &&
-    left[2]?.toLowerCase() !== right[2]?.toLowerCase()
-  )
-    return "Dimension qualifier";
+  const measurement = measurementKind(left, right);
+  if (measurement) return measurement;
   const number =
     /^[Ø⌀R]?\s*[+-]?\d+(?:[.,]\d+)?(?:\s*(?:MM|CM|M|°|%|IN|FT|′|″))?$/i;
   if (number.test(a.text) && number.test(b.text)) return "Value changed";
@@ -351,9 +457,13 @@ function classifyRegions({
       }
     // A single changed digit can be a small fraction of a whole value.
     // Keep the stronger screen for free-form text and require ink in both.
-    const compact = ["Tag changed", "Value changed"].includes(
-      labelKind(pair, before, after),
-    );
+    const compact = [
+      "Tag changed",
+      "Value changed",
+      "Dimension changed",
+      "Dimension qualifier",
+      "Dimension notation",
+    ].includes(labelKind(pair, before, after));
     if (
       lost + gained < Math.max(4, union * (compact ? 0.04 : 0.08)) ||
       union === lost ||
@@ -414,13 +524,20 @@ function classifyRegions({
       labels.length === 1 &&
       (box.textPass ||
         overlap(labels[0].old, box) > 0.05 * box.w * box.h ||
-        (labelKind(labels[0], before, after) === "Revision changed" &&
+        ([
+          "Revision changed",
+          "Dimension qualifier",
+          "Dimension changed",
+          "Dimension notation",
+        ].includes(labelKind(labels[0], before, after)) &&
           overlap(labels[0].next, box) > 0.1 * box.w * box.h))
     ) {
       const pair = labels[0];
       box.suggestion =
         stampField(pair, w, h, before, after) || labelKind(pair, before, after);
       box.evidence = pair.old.text + " → " + pair.next.text;
+      if (box.suggestion === "Dimension notation")
+        box.evidence += " · equal nominal length, check precision";
       const ref = componentRef(pair, before, after);
       if (ref) {
         box.suggestion = "Component value changed";
@@ -515,6 +632,7 @@ function classifyRegions({
   }
   // Don't infer a destination from a partial view or from repeated symbols.
   if (!roi) {
+    rangeChanges(boxes, before, after);
     suggestReferences(boxes, before, after);
     noteChanges(boxes, before, after);
     suggestMoves(boxes, comparison, w);

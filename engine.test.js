@@ -441,3 +441,232 @@ test("scan correction preserves strong strokes, unsupported weak ink and sensiti
     [0, 1, 1],
   );
 });
+
+test("double-resolution evidence must support every candidate pixel on both scans", () => {
+  const { corroboratedStroke } = require("./engine.js");
+  const w = 20,
+    h = 20,
+    i = 8 * w + 8,
+    j = 16 * w * 2 + 16;
+  const a = new Uint8Array(4 * w * h).fill(255),
+    b = a.slice();
+  const diff = { all: new Uint8Array(w * h), oldOnly: new Uint8Array(w * h) };
+  const box = { x: 8, y: 8, w: 3, h: 1, pixels: 1 };
+  const check = (patch = {}) =>
+    corroboratedStroke({ ...box, ...patch }, diff, w, h, a, b, 216);
+  diff.all[i] = 1;
+  a[j] = 80;
+  assert.equal(check(), false);
+  diff.oldOnly[i] = 1;
+  assert.equal(check(), false);
+  b[j + 1] = 180;
+  assert.equal(check(), false);
+  b[j + 1] = 95;
+  assert.equal(check(), true);
+  assert.equal(check({ drift: true }), false);
+  assert.equal(check({ pixels: 129 }), false);
+  assert.equal(check({ x: 12 }), false);
+  diff.all[i + 2] = 1;
+  b[j + 4] = 0;
+  assert.equal(check(), false);
+  diff.all[0] = 1;
+  assert.equal(check({ x: 0, y: 0 }), false);
+});
+
+test("weak scan texture requires local contrast and rejects lost or added ink", () => {
+  const { corroboratedStroke } = require("./engine.js");
+  const w = 18,
+    h = 18,
+    i = 8 * w + 8,
+    j = 16 * w * 2 + 16;
+  const a = new Uint8Array(4 * w * h).fill(193),
+    b = a.slice();
+  const diff = { all: new Uint8Array(w * h), oldOnly: new Uint8Array(w * h) };
+  diff.all[i] = 1;
+  const box = { x: 8, y: 8, w: 1, h: 1, pixels: 1 };
+  const matches = () => corroboratedStroke(box, diff, w, h, a, b, 180);
+  a[j] = 181;
+  assert.equal(matches(), false);
+  b[j] = 179;
+  assert.equal(matches(), true);
+  b[j] = 145;
+  assert.equal(matches(), false);
+  b[j] = 179;
+  b[j + 1] = 150;
+  assert.equal(matches(), false);
+  b.fill(185);
+  b[j] = 173;
+  assert.equal(matches(), false);
+  diff.oldOnly[i] = 1;
+  b.fill(193);
+  b[j] = 179;
+  assert.equal(matches(), true);
+});
+
+test("joint similarity fit recovers known scale and angle and resists local edits", () => {
+  const { scanAlignment } = require("./engine.js");
+  const w = 960,
+    h = 720;
+  const page = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  function make(zoom, angle, corner = false) {
+    const mask = new Uint8Array(w * h);
+    const t = (angle * Math.PI) / 180;
+    const co = Math.cos(t) / zoom,
+      si = Math.sin(t) / zoom;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const rx = x + 0.5 - w / 2 - (angle ? 3 : 0),
+          ry = y + 0.5 - h / 2 + (angle ? 4 : 0);
+        const u = Math.floor(rx * co + ry * si + w / 2),
+          v = Math.floor(-rx * si + ry * co + h / 2);
+        if (u < 30 || v < 30 || u >= w - 30 || v >= h - 30) continue;
+        if (corner && (u >= w / 2 - 10 || v >= h / 2 - 10)) continue;
+        if ((u % 47 < 4 && v % 103 > 20) || (v % 59 < 3 && u % 129 > 23))
+          mask[y * w + x] = 1;
+      }
+    return mask;
+  }
+  const before = make(1, 0);
+  const after = make(1.013, 0.73);
+  for (let y = 296; y < 370; y++) after.fill(1, y * w + 60, y * w + 97);
+  const m = scanAlignment(before, after, w, h, page);
+  assert.ok(
+    m?.scanScale && Math.abs(m.scanScale - 1.013) < 0.0015,
+    JSON.stringify(m),
+  );
+  assert.ok(Math.abs(m.angle - 0.73) < 0.08);
+  assert.ok(Math.abs(m.x - 3) < 0.5 && Math.abs(m.y + 4) < 0.5);
+  const inverse = scanAlignment(after, before, w, h, page);
+  assert.ok(Math.abs(inverse?.scanScale * m.scanScale - 1) < 0.0015);
+  assert.ok(Math.abs(inverse.angle + m.angle) < 0.08);
+  const isolated = scanAlignment(
+    make(1, 0, true),
+    make(1.015, 0.62, true),
+    w,
+    h,
+    page,
+  );
+  assert.equal(isolated?.scanScale, undefined);
+  const local = before.slice();
+  for (let y = 0; y < h / 2; y++)
+    local.set(after.subarray(y * w, y * w + w / 2), y * w);
+  assert.equal(scanAlignment(before, local, w, h, page)?.scanScale, undefined);
+  const excessive = scanAlignment(before, make(1.05, -0.63), w, h, page);
+  assert.equal(excessive?.scanScale, undefined);
+});
+
+test("area evidence distinguishes a thickened stroke from a small translation", () => {
+  const { recoverScanStrokes } = require("./engine.js");
+  const w = 24,
+    h = 24;
+  const line = (left, right) => {
+    const im = new Uint8Array(w * h).fill(245);
+    for (let y = 3; y < h - 3; y++) im.fill(95, y * w + left, y * w + right);
+    return im;
+  };
+  function check(a, b) {
+    const diff = {
+      all: new Uint8Array(w * h),
+      oldOnly: new Uint8Array(w * h),
+      newOnly: new Uint8Array(w * h),
+    };
+    const count = recoverScanStrokes(diff, a, b, w, h);
+    return { count, diff };
+  }
+  const a = line(10, 12),
+    b = line(9, 14);
+  assert.equal(check(a, a).count, 0);
+  assert.equal(check(a, line(11, 13)).count, 0);
+  assert.equal(
+    check(
+      a,
+      a.map((v) => v - 20),
+    ).count,
+    0,
+  );
+  const added = check(a, b),
+    removed = check(b, a);
+  assert.ok(added.count > 0);
+  assert.equal(added.count, removed.count);
+  assert.deepEqual(added.diff.newOnly, removed.diff.oldOnly);
+  assert.equal(added.diff.oldOnly.some(Boolean), false);
+  assert.equal(added.diff.strong[12 * w + 13], 1);
+});
+
+test("bounded affine correction handles anisotropic sampling, shear and a local edit", () => {
+  const { scanAlignment } = require("./engine.js");
+  const w = 980,
+    h = 740;
+  const page = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  function sheet(a, b, c, d) {
+    const image = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const dx = x - w / 2 + 0.5,
+          dy = y - h / 2 + 0.5;
+        const u = Math.floor((d * dx - c * dy) / (a * d - b * c) + w / 2);
+        const v = Math.floor((a * dy - b * dx) / (a * d - b * c) + h / 2);
+        if (u < 20 || v < 20 || u > w - 20 || v > h - 20) continue;
+        if ((u % 49 < 3 && v % 80 > 18) || (v % 61 < 4 && u % 73 > 20))
+          image[y * w + x] = 1;
+      }
+    return image;
+  }
+  const a = sheet(1, 0, 0, 1),
+    b = sheet(1.01, 0.009, -0.004, 0.993);
+  for (let y = 120; y < 143; y++) b.fill(1, y * w + 625, y * w + 669);
+  const f = scanAlignment(a, b, w, h, page),
+    r = scanAlignment(b, a, w, h, page);
+  assert.ok(f?.scanAffine && r?.scanAffine, JSON.stringify({ f, r }));
+  assert.ok(
+    Math.abs(f.scanAffine.sx - 1.01) < 0.001 &&
+      Math.abs(f.scanAffine.sy - 0.993) < 0.001,
+  );
+  assert.ok(Math.abs(f.scanAffine.skew - 0.285) < 0.08);
+  for (const [x, y] of [
+    [20, 20],
+    [w - 20, 20],
+    [20, h - 20],
+    [w - 20, h - 20],
+  ]) {
+    const u = f.a * x + f.c * y + f.e,
+      v = f.b * x + f.d * y + f.f;
+    assert.ok(
+      Math.hypot(r.a * u + r.c * v + r.e - x, r.b * u + r.d * v + r.f - y) <
+        0.8,
+    );
+  }
+  const local = a.slice();
+  for (let y = 0; y < h / 2; y++)
+    local.set(b.subarray(y * w, y * w + w / 2), y * w);
+  for (const unsafe of [
+    local,
+    sheet(1.045, 0.009, -0.004, 0.99),
+    sheet(1, 0.024, 0.01, 1),
+  ])
+    assert.ok(!scanAlignment(a, unsafe, w, h, page)?.scanAffine);
+});
+test("scan boundary warnings retain flags and do not reclassify interior edits", () => {
+  const { markScanCoverage } = require("./engine.js");
+  const diff = { all: new Uint8Array(40 * 40).fill(1) };
+  const boxes = [2, 9].map((y) => ({
+    x: 4,
+    y,
+    w: 10,
+    h: 2,
+    suggestion: "Removed ink",
+  }));
+  markScanCoverage(
+    boxes,
+    diff,
+    40,
+    { a: 1, b: 0, c: 0, d: 1, e: 0, f: -3, angle: 0.1 },
+    40,
+    40,
+    40,
+    40,
+  );
+  assert.equal(boxes[0].suggestion, "Scan coverage");
+  assert.equal(boxes[1].suggestion, "Removed ink");
+  assert.equal(boxes.length, 2);
+});

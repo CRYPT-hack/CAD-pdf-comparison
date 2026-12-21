@@ -21,6 +21,7 @@ class Desktop:
         self.vault = Vault(folder or Path(GLib.get_user_data_dir()) / "redline-review")
         self.uri = html.resolve(strict=True).as_uri()
         self.web = None
+        self.temporary = False
         self.window = Gtk.Window(title="Readline Review")
         self.icon = GdkPixbuf.Pixbuf.new_from_file_at_scale(
             str(Path(__file__).with_name("icon.svg")), 60, 60, True)
@@ -55,7 +56,11 @@ class Desktop:
         return False
 
     def lock(self, button=None):
-        if button and not self.confirm("Lock this library?",
+        if button and self.temporary:
+            if not self.confirm("Leave temporary workspace?",
+                    "Export notes first if you need them. Unsaved work will be lost.", "Leave"):
+                return
+        elif button and not self.confirm("Lock this library?",
                 "Save a snapshot first if you need the current work. Unsaved edits and the separate drawing register will be lost.", "Lock"):
             return
         self.vault.lock()
@@ -63,6 +68,7 @@ class Desktop:
         self.web = None
         if child:
             child.destroy()
+        self.temporary = False
         self.header.set_subtitle("Local project library   /   Locked")
         self.lock_button.hide()
         self.creating = not self.vault.path.exists()
@@ -92,6 +98,10 @@ class Desktop:
         self.submit.set_can_default(True)
         self.submit.connect("clicked", self.unlock)
         box.add(self.submit)
+        self.try_workspace = Gtk.Button(label="Open temporary workspace")
+        self.try_workspace.set_tooltip_text("Compare files without opening the library. No snapshots.")
+        self.try_workspace.connect("clicked", self.start_temporary)
+        box.add(self.try_workspace)
         box.add(Gtk.Label(label=str(self.vault.path), selectable=True, xalign=0))
         box.add(Gtk.Label(label="Pilot build   ·   Use sample files until your organisation approves it.\n"
                                 "Originals, downloads and printouts are outside the library.", xalign=0))
@@ -120,8 +130,21 @@ class Desktop:
             self.password.set_text("")
             if self.repeat:
                 self.repeat.set_text("")
+        self.open_workspace()
+
+    def start_temporary(self, *_):
+        self.password.set_text("")
+        if self.repeat:
+            self.repeat.set_text("")
+        self.vault.lock()
+        self.open_workspace(temporary=True)
+
+    def open_workspace(self, temporary=False):
+        self.temporary = temporary
         self.window.get_child().destroy()
-        self.header.set_subtitle("Local project library   /   Unlocked")
+        self.header.set_subtitle("Temporary workspace   /   No snapshots" if temporary else
+                                 "Local project library   /   Unlocked")
+        self.lock_button.set_label("Project library" if temporary else "Lock library")
         self.lock_button.show()
         context = WebKit2.WebContext.new_ephemeral()
         context.set_sandbox_enabled(True)
@@ -135,12 +158,13 @@ class Desktop:
         self.web.connect("decide-policy", self.policy)
         self.web.connect("permission-request", self.deny)
         self.web.connect("context-menu", lambda *_: True)
-        manager = self.web.get_user_content_manager()
-        manager.connect("script-message-with-reply-received::redline", self.request)
-        if not manager.register_script_message_handler_with_reply("redline", None):
-            self.lock()
-            self.error.set_text("Library bridge unavailable. Check WebKitGTK.")
-            return
+        if not temporary:
+            manager = self.web.get_user_content_manager()
+            manager.connect("script-message-with-reply-received::redline", self.request)
+            if not manager.register_script_message_handler_with_reply("redline", None):
+                self.lock()
+                self.error.set_text("Library bridge unavailable. Check WebKitGTK.")
+                return
         self.window.add(self.web)
         self.web.show()
         self.web.load_uri(self.uri)
@@ -207,7 +231,7 @@ class Desktop:
 
     def request(self, manager, value, reply):
         try:
-            if (not self.web or self.web.get_user_content_manager() != manager
+            if (self.temporary or not self.web or self.web.get_user_content_manager() != manager
                     or (self.web.get_uri() or "").partition("#")[0] != self.uri or not value.is_string()):
                 raise VaultError("Library unavailable.")
             data = value.to_string()
@@ -223,6 +247,13 @@ class Desktop:
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Review drawings offline")
+    parser.add_argument("--temporary", action="store_true",
+                        help="Open the drawing workspace with the library locked")
+    args = parser.parse_args()
     GLib.set_application_name("Readline Review")
     app = Desktop()
+    if args.temporary:
+        app.start_temporary()
     Gtk.main()

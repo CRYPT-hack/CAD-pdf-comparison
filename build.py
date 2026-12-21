@@ -1,4 +1,5 @@
 """Bundle a self-contained review tool from verified browser dependencies."""
+import gzip
 import argparse
 import base64
 import hashlib
@@ -38,6 +39,8 @@ def encode(archive, path):
 def bundle(cache):
     page = (ROOT / 'index.html').read_text(encoding='utf-8')
     ribbon_css = (ROOT / 'ribbon.css').read_text(encoding='utf-8')
+    ribbon_css += '\n' + (ROOT / 'markup.css').read_text(encoding='utf-8')
+    page = page.replace('<link rel="stylesheet" href="markup.css" />', '')
     page, links = re.subn(r'<link rel="stylesheet" href="ribbon\.css"\s*/?>',
                           lambda _: '<style>' + ribbon_css + '</style>', page)
     if links != 1 or '</style' in ribbon_css.lower():
@@ -56,14 +59,25 @@ def bundle(cache):
             app = app.replace('"'+url+'"', 'moduleURL("'+encode(reader, path)+'")')
         licenses = '\n'.join(a.extractfile('package/LICENSE').read().decode()
                              for a in (writer, reader, xlsx))
+    writer = gzip.decompress((ROOT / "vendor/pdf-writer.js.gz").read_bytes())
+    page = page.replace("vendor/pdf-writer.js", "data:text/javascript;base64," + base64.b64encode(writer).decode())
+    licenses += "\n" + (ROOT / "vendor/pdf-writer.LICENSE").read_text()
     helper = """function moduleURL(data){
       return URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],
         {type:'text/javascript'}))
     }"""
     register = (ROOT / 'register.js').read_text(encoding='utf-8')
-    for name, source in [('app.js', helper + '\n' + app), ('engine.js', engine), ('register.js', register),
+    for name, source in [('app.js', helper + '\n' + app), ('engine.js', engine),
+                         ('digits.js', (ROOT / 'digits.js').read_text(encoding='utf-8')),
+                         ('optics.js', (ROOT / 'optics.js').read_text(encoding='utf-8')),
+                         ('register.js', register),
                          ('classify.js', (ROOT / 'classify.js').read_text(encoding='utf-8')),
                          ('boq.js', (ROOT / 'boq.js').read_text(encoding='utf-8')),
+                         ('workshop.js', (ROOT / 'workshop.js').read_text(encoding='utf-8')),
+                         ('precision.js', (ROOT / 'precision.js').read_text(encoding='utf-8')),
+                         ('annotations.js', (ROOT / 'annotations.js').read_text(encoding='utf-8')),
+                         ('markup.js', (ROOT / 'markup.js').read_text(encoding='utf-8')),
+                         ('desk.js', (ROOT / 'desk.js').read_text(encoding='utf-8')),
                          ('ribbon.js', (ROOT / 'ribbon.js').read_text(encoding='utf-8')),
                          ('projects.js', (ROOT / 'projects.js').read_text(encoding='utf-8'))]:
         if '</script' in source.lower():

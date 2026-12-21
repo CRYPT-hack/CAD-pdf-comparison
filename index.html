@@ -435,6 +435,13 @@
       .point.b {
         background: var(--orange);
       }
+      #digitView { display:block; width:100%; touch-action:none; }
+      #digitPane { margin:auto; }
+      #digitPane.overview { max-width: min(98%, 70vh); cursor:zoom-in; }
+      .read-tools,#digitReads {display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:10px 0; font-size:14px;}
+      #digitReads div { padding:10px 15px; background:#eef3f5; color:#192a3a; font-variant-numeric:tabular-nums; }
+      #digitReads img {display:block; max-width:180px; max-height:56px; margin-bottom:6px;}
+      #readFlag {margin:0 8px 8px;}
       .roi-draft {
         position: absolute;
         border: 2px solid var(--orange);
@@ -595,60 +602,6 @@
       #results {
         margin-top: 16px;
       }
-      #sampleCard {
-        display: grid;
-        grid-template-columns: 1fr 1.1fr;
-        gap: 24px;
-        background: #142939;
-        color: #fff;
-        overflow: hidden;
-        align-items: center;
-      }
-      #sampleCard h2 {
-        margin: 10px 0;
-        font-size: clamp(21px, 2vw, 29px);
-        letter-spacing: -0.035em;
-        line-height: 1.25;
-      }
-      #sampleCard p {
-        margin: 0;
-        color: #ccdae4;
-        max-width: 49ch;
-      }
-      #sampleCard .eyebrow {
-        color: #70dcd7;
-      }
-      #sampleCard > div {
-        padding: 24px 0 24px 28px;
-      }
-      #sampleCard svg {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      #sampleCard button {
-        border: 0;
-        background: none;
-        padding: 0;
-        margin-top: 16px;
-        color: #ffaf7f;
-        font: inherit;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      @media (max-width: 740px) {
-        #sampleCard {
-          grid-template-columns: 1fr;
-          gap: 0;
-        }
-        #sampleCard > div {
-          padding: 18px;
-        }
-        #sampleCard svg {
-          max-height: 170px;
-        }
-      }
-
       #pairing {
         padding: 14px 18px;
         border-block: 1px solid var(--line);
@@ -1068,6 +1021,7 @@
       }
     </style>
     <link rel="stylesheet" href="ribbon.css" />
+    <link rel="stylesheet" href="markup.css" />
   </head>
   <body>
     <main class="wrap" id="startup" role="status">Loading PDF tools…</main>
@@ -1076,11 +1030,15 @@
         <h1>
           <svg id="productMark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" ><rect width="360" height="360" fill="#f7eedf"/><g transform="translate(27 20)"><path fill="#bd2b20" d="M0 0H144C235 0 286 43 286 111C286 162 252 208 212 221L306 320H186L99 228V191H92V320H0Z"/><path d="M96 19V186M0 181H230A135 139 0 0 0 96 42" fill="none" stroke="#f7eedf" stroke-width="7"/><rect x="79" y="164" width="35" height="35" fill="#bd2b20" stroke="#f7eedf" stroke-width="7"/></g></svg>Readline <span>Review</span>
         </h1>
-        <div id="documentTitle">New comparison</div>
+        <div class="quick">
+          <button id="quickOpen" title="Open previous drawing" aria-label="Open previous drawing"></button>
+          <button id="quickSave" title="Save notes as unencrypted JSON" aria-label="Save notes as unencrypted JSON" disabled></button>
+        </div>
+        <div id="documentTitle">Workshop · Sample project</div>
         <div class="mode">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 4h18v13H3z M7 21h10 M12 17v4 M9 10l2 2 4-4" /></svg
-          ><span id="mode">LOCAL PROCESSING</span>
+          ><span id="mode">LOCAL PROCESSING</span><button id="helpButton" aria-label="Help and keyboard shortcuts" title="Help and keyboard shortcuts (?)">?</button>
         </div>
       </header>
       <div class="tabline">
@@ -1113,7 +1071,8 @@
             role="tab"
             aria-selected="false"
             tabindex="-1"
-            id="tab-estimate"
+            id="tab-markup" aria-controls="panel-markup">Markup</button>
+          <button role="tab" aria-selected="false" tabindex="-1" id="tab-estimate"
             aria-controls="panel-estimate"
           >
             Estimate</button
@@ -1152,49 +1111,50 @@
                 ><input
                   id="fileA"
                   type="file"
-                  accept="application/pdf,.pdf"
-                  aria-label="Previous PDF"
+                  accept="application/pdf,.pdf,image/jpeg,image/png,.jpg,.jpeg,.png"
+                  aria-label="Previous drawing"
                 /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6m-6 4h4" /></svg
                 ><span
-                  ><strong>A · Previous PDF</strong
+                  ><strong>Open previous</strong
                   ><small class="fileinfo" id="infoA"
-                    >Drop or browse</small
+                    >PDF, JPG or PNG</small
                   ></span
                 ></label
               ><label class="drop" id="dropB"
                 ><input
                   id="fileB"
                   type="file"
-                  accept="application/pdf,.pdf"
-                  aria-label="Revised PDF"
+                  accept="application/pdf,.pdf,image/jpeg,image/png,.jpg,.jpeg,.png"
+                  aria-label="Revised drawing"
                 /><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M9 3h12v14H9z M5 7H3v14h13v-1 M12 7h6m-6 4h4" /></svg
                 ><span
-                  ><strong>B · Revised PDF</strong
+                  ><strong>Open revised</strong
                   ><small class="fileinfo" id="infoB"
-                    >Drop or browse</small
+                    >PDF, JPG or PNG</small
                   ></span
                 ></label
               >
             </div>
             <div class="group">
+              <button class="tool" id="quickCompare" disabled><span>Compare</span></button>
               <button class="tool" id="demo" disabled>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3 5h18v14H3z M10 9l5 3-5 3z" /></svg
-                ><span>Try sample drawings</span></button
+                ><span>Sample project</span></button
               ><button class="tool" id="openRegister">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3 4h18v16H3z M3 9h18M3 14h18M10 9v11" /></svg
-                ><span>Build register</span>
+                ><span>Drawing register</span>
               </button>
             </div>
             <div class="group">
-              <button class="tool" id="saveSession" disabled>
+              <button class="tool" id="saveSession" title="Download unencrypted JSON notes" disabled>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 3h13l3 3v15H4z M8 3v6h8V3 M8 21v-8h8v8" /></svg
                 ><span>Save notes</span></button
-              ><button class="tool" id="restoreSession" disabled>
+              ><button class="tool" id="restoreSession" title="Restore JSON notes after repeating the same comparison" disabled>
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M3 17V5h7l3 3h7v2 M3 19l3-7h16l-3 7z" /></svg
                 ><span>Restore notes</span>
@@ -1211,6 +1171,12 @@
                   >Repeat the same comparison to restore saved notes.</span
                 >
               </div>
+            </div>
+            <div class="group" id="deskTools">
+              <button class="tool" id="showRail"><span>Thumbnails</span></button>
+              <button class="tool" id="wide"><span>Fit width</span></button>
+              <button class="tool" id="whole"><span>Fit page</span></button>
+              <button class="tool" id="hand"><span>Pan</span></button>
             </div>
           </section>
           <section
@@ -1248,6 +1214,10 @@
                     d="M7 2v15h15M2 7h15v15M11 3h2M4 11v2M21 11v2M11 21h2"
                   /></svg
                 ><span>Window</span>
+              </button>
+              <button class="tool" id="readDimension" disabled title="Read a number on the first matched pair">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M21 15v5h-5M6 12h12m-3-3 3 3-3 3M9 9l-3 3 3 3"/></svg>
+                <span>Read dimension</span>
               </button>
             </div>
             <div class="group">
@@ -1314,6 +1284,10 @@
               </button>
             </div>
             <div class="group">
+              <button class="tool" id="queueTool"><span>Change list</span></button>
+              <button class="tool" id="inspectTool"><span>Inspector</span></button>
+            </div>
+            <div class="group">
               <button class="tool" id="previous">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M20 12H4m6 6-6-6 6-6" /></svg
@@ -1339,6 +1313,7 @@
               >
             </div>
           </section>
+          <section id="panel-markup" role="tabpanel" aria-labelledby="tab-markup" class="tools" hidden></section>
           <section
             id="panel-estimate"
             role="tabpanel"
@@ -1542,6 +1517,10 @@
       </p>
 
       <div id="stage">
+        <aside id="sources" aria-label="Revision previews">
+          <div class="panelHead">Drawings<button class="hideRail" aria-label="Hide drawings" title="Hide drawings">×</button></div>
+          <div id="previewList"></div>
+        </aside>
         <aside id="navigator" hidden aria-label="Sheet navigation">
           <div class="panelHead">Sheets <span id="sheetCount"></span></div>
           <div id="sheetList"></div>
@@ -1550,88 +1529,55 @@
             <div id="flagList"></div>
           </div>
         </aside>
-        <section class="results" id="results">
-          <article class="card" id="sampleCard">
-            <div>
-              <span class="eyebrow">SAMPLE PROJECT &nbsp; / &nbsp; A-101</span>
-              <h2>Spot three edits in a workshop plan</h2>
-              <p>
-                Compare the two revisions, check each detail up close and print
-                a report with your notes.
-              </p>
-              <button id="startSample">Open the sample →</button>
-            </div>
-            <svg
-              viewBox="0 0 550 215"
-              role="img"
-              aria-label="Workshop plan with a removed bench, a new circular fixture and a longer desk"
-            >
-              <defs>
-                <pattern
-                  id="grid"
-                  width="14"
-                  height="14"
-                  patternUnits="userSpaceOnUse"
-                >
-                  <path
-                    d="M14 0H0V14"
-                    fill="none"
-                    stroke="#345062"
-                    stroke-width=".75"
-                  />
-                </pattern>
-                <g id="bench" fill="none" stroke="currentColor">
-                  <rect width="45" height="22" />
-                  <path d="M0 11H45" />
-                </g>
-              </defs>
-              <rect width="550" height="215" fill="url(#grid)" />
-              <g
-                transform="translate(63 30)"
-                stroke="#afc7d7"
-                fill="none"
-                stroke-width="2"
-              >
-                <path d="M0 0H420V155H0ZM134 0V62M134 86V155M0 87H134" />
-                <g stroke-width="1">
-                  <path
-                    d="M134 62H110A24 24 0 0 0 134 86M0 -7V-15M420 -7V-15M0 -11H420M-12 0V155M-16 0H-7M-16 155H-7"
-                  />
-                  <path stroke-dasharray="6 5" d="M134 -24V180M-30 87H453" />
-                </g>
-                <g color="#bcd1dc">
-                  <use href="#bench" x="251" y="25" />
-                  <use href="#bench" x="335" y="25" />
-                  <use href="#bench" x="167" y="105" />
-                  <use href="#bench" x="251" y="105" />
-                  <use href="#bench" x="335" y="105" />
-                </g>
-                <g color="#65d4ce" stroke="#65d4ce" stroke-dasharray="4 3">
-                  <use href="#bench" x="167" y="25" />
-                  <rect x="26" y="111" width="46" height="20" />
-                </g>
-                <g stroke="#ff975b">
-                  <circle cx="328" cy="76" r="12" />
-                  <path d="M316 76H340M328 64V88M72 111H97V131H72" />
-                </g>
-                <g
-                  stroke="#ff975b"
-                  fill="#ff975b"
-                  fill-opacity=".08"
-                  stroke-width="1"
-                >
-                  <rect rx="4" x="158" y="16" width="63" height="40" />
-                  <rect rx="4" x="307" y="55" width="42" height="42" />
-                  <rect rx="4" x="63" y="103" width="42" height="36" />
-                </g>
-              </g>
-            </svg>
-          </article>
+        <section id="desk">
+          <div id="deskHead">
+            <button id="railButton" title="Toggle thumbnails" aria-label="Toggle thumbnails"></button>
+            <strong id="fileCaption"></strong>
+            <span id="previewState">Sample project</span>
+            <button id="startSample">Compare sample</button>
+          </div>
+          <div id="inkBar" hidden><strong id="inkMode"></strong><span id="inkHint" role="status"></span><button id="inkDone" hidden>Finish ↵</button><button id="inkCancel" hidden>Cancel</button></div>
+          <section class="results" id="results" aria-label="Drawing workspace"></section>
+          <div id="deskNav" role="group" aria-label="Drawing navigation">
+            <button id="selectMode" title="Select (V)" aria-label="Select"></button>
+            <button id="panMode" title="Pan (H)" aria-label="Pan"></button>
+            <i></i>
+            <button id="sheetPrev" title="Previous sheet" aria-label="Previous sheet"></button>
+            <span id="sheetPos"></span>
+            <button id="sheetNext" title="Next sheet" aria-label="Next sheet"></button>
+            <i></i>
+            <button id="fitPage" title="Fit page (0)" aria-label="Fit page"></button>
+            <button id="fitWide" title="Fit width (W)" aria-label="Fit width"></button>
+            <button id="minus" title="Zoom out (−)" aria-label="Zoom out"></button>
+            <input id="magnification" type="range" min="30" max="500" step="5" value="100" aria-label="Zoom relative to fit"/>
+            <button id="plus" title="Zoom in (+)" aria-label="Zoom in"></button>
+            <output id="percent" for="magnification">100%</output>
+          </div>
         </section>
-
+        <aside id="inkPanel" aria-label="Markup properties" hidden>
+          <div class="panelHead">Properties <button id="inkClose" aria-label="Close properties">×</button></div>
+          <section class="inkFields">
+            <div id="inkColors" role="group" aria-label="Markup color"></div>
+            <label>Weight <select id="inkWeight"><option value="1">Fine</option><option value="2" selected>Medium</option><option value="4">Heavy</option></select></label>
+            <label id="inkCaption">Label <input id="inkText" maxlength="80" placeholder="Equipment, room or note"></label>
+          </section>
+          <div class="panelHead">Sheet scale <button id="setScale">Calibrate</button></div>
+          <div class="inkFields"><strong id="inkScale">No calibration</strong>
+          <small id="scaleWarning"></small>
+          <button id="useScale" hidden></button>
+          <label id="snapToggle"><input type="checkbox" id="snapEnabled" checked> Snap to drawing</label>
+          <small id="snapStatus" role="status"></small></div>
+          <div class="panelHead">Markups <span id="markTotal"></span></div>
+          <div id="inkRows"></div>
+          <div class="inkFile"><button id="saveLayer">Save layer</button><button id="loadLayer">Load layer</button>
+          <input id="layerFile" type="file" hidden accept=".json,application/json,.pdf,application/pdf">
+          <small>Load JSON or Readline PDF · unencrypted</small>
+          <button id="editablePdf" title="Export the visible sheet with separate PDF annotations">Export editable PDF</button>
+          <small id="exportNotice"></small></div>
+        </aside>
         <aside id="review" hidden aria-label="Selected change">
           <div class="panelHead">
-            Selected change <span id="flagIndex"></span>
+            Inspector <span id="flagIndex"></span><button id="hideInspector" title="Hide inspector" aria-label="Hide inspector">×</button>
           </div>
           <strong id="counter" aria-live="polite"></strong>
           <div id="classification" aria-live="polite">
@@ -1639,6 +1585,7 @@
             <div id="evidence"></div>
           </div>
           <div class="pair" id="crops"></div>
+          <button class="button" id="readFlag">Read dimension in this detail</button>
           <div class="edit">
             <label class="typeField">Reviewer classification
               <select id="reviewType"><option value="">Unclassified</option></select>
@@ -1679,6 +1626,18 @@
           </button>
         </aside>
       </div>
+      <section id="queue" hidden aria-label="Change list">
+        <div class="queueHead"><button id="toggleQueue" aria-expanded="false" aria-controls="queueTable">Change list</button>
+          <span id="queueCount"></span>
+          <select id="queueFilter" aria-label="Filter changes" hidden>
+            <option>All decisions</option><option>Unreviewed</option><option>Confirmed</option><option>Needs check</option><option>Noise</option>
+          </select>
+          <button id="reopenInspector">Inspector</button>
+        </div>
+        <div id="queueTable" hidden>
+          <table><thead><tr><th>Region</th><th>Sheet</th><th>Classification</th><th>Decision</th><th>Issue ID</th><th>Review note</th></tr></thead><tbody id="queueRows"></tbody></table>
+        </div>
+      </section>
       <footer id="summary" class="summary">
         <button
           id="toggleSheets"
@@ -1699,6 +1658,25 @@
         </div>
       </footer>
     </main>
+    <dialog id="scaleBox">
+      <form id="scaleForm">
+        <h2>Calibrate distance</h2>
+        <p>Enter the printed length between the two points. Use one scale per sheet and verify a second dimension.</p>
+        <label>Known length <input id="scaleValue" type="number" min="0.000001" max="100000000" step="any" required autofocus></label>
+        <select id="scaleUnit" aria-label="Unit"><option>mm</option><option>m</option><option>cm</option><option>ft</option><option>in</option></select>
+        <p id="scaleChange"></p>
+        <footer><button type="button" id="scaleCancel">Cancel</button> <button class="button primary" type="submit">Apply scale</button></footer>
+      </form>
+    </dialog>
+    <dialog id="deskHelp" aria-labelledby="helpTitle">
+      <form method="dialog"><button aria-label="Close help">×</button></form>
+      <h2 id="helpTitle">Drawing workspace</h2>
+      <p>Open a previous and a revised drawing under Project. Check sheet matching under Compare, then select Compare drawings. Use Review to inspect each numbered change.</p>
+      <p>Scroll over the sheet to zoom. Select Pan to drag the drawing. Drag a panel divider to resize it or double-click to reset. Click a region number or a row in the change list to inspect it.</p>
+      <dl><dt>Previous / next change</dt><dd>← &nbsp; →</dd><dt>Select / pan</dt><dd>V &nbsp; H</dd><dt>Fit page / width</dt><dd>0 &nbsp; W</dd><dt>Zoom</dt><dd>− &nbsp; +</dd><dt>Change list</dt><dd>L</dd><dt>Collapse ribbon</dt><dd>Ctrl + F1</dd></dl>
+      <p>Save notes downloads an unencrypted JSON file. Restore it after repeating the same comparison. The desktop project library stores encrypted snapshots separately.</p>
+      <button id="legacyDemo">Load original workshop sample</button>
+    </dialog>
     <div
       class="lightbox"
       id="lightbox"
@@ -1778,12 +1756,20 @@
       </div>
     </dialog>
     <section id="paper"></section>
+    <script src="digits.js"></script>
+    <script src="optics.js"></script>
     <script src="engine.js"></script>
     <script src="register.js"></script>
     <script src="projects.js"></script>
     <script src="classify.js"></script>
     <script src="boq.js"></script>
+    <script src="workshop.js"></script>
     <script src="ribbon.js"></script>
+    <script src="vendor/pdf-writer.js"></script>
+    <script src="precision.js"></script>
+    <script src="annotations.js"></script>
+    <script src="markup.js"></script>
+    <script src="desk.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

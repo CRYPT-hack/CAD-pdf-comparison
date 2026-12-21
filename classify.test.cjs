@@ -210,3 +210,71 @@ test("a corrupt diameter glyph remains unknown and a simultaneous load edit is n
     "Diameter callout changed",
   );
 });
+
+test("printed length, notation and qualifiers use different evidence", () => {
+  const a = mask([50, 57, 15, 3]),
+    b = mask([57, 50, 3, 15]);
+  for (const [left, right, expected] of [
+    ["200 mm", "201 mm", "Dimension changed"],
+    ["200 mm", "0.2 m", "Dimension notation"],
+    ["0.30 m", "30 cm", "Dimension notation"],
+    ["1'-6\"", "457.2 mm", "Dimension notation"],
+    ["3½″", '3 1/2"', "Dimension notation"],
+    ['3 1/2"', '3 1/4"', "Dimension changed"],
+    ['1/4"', "6.35 mm max.", "Dimension qualifier"],
+    ["250 mm min", "25 cm max.", "Dimension qualifier"],
+    ["200", "205", "Value changed"],
+  ]) {
+    for (const [x, y] of [
+      [left, right],
+      [right, left],
+    ]) {
+      const result = detect(a, b, [label(x)], [label(y)]);
+      assert.equal(result[0]?.suggestion, expected, x + " → " + y);
+      assert.ok(result[0].evidence.includes(x + " → " + y));
+    }
+    assert.deepEqual(detect(a, a, [label(left)], [label(right)]), []);
+  }
+  for (const text of [
+    '3/0"',
+    '5/4"',
+    "1'-14\"",
+    '⍰"',
+    "R56",
+    "REV 1",
+    "5 ft 6 mm",
+  ]) {
+    assert.ok(
+      !detect(a, b, [label(text)], [label('2"')])[0]?.suggestion.startsWith(
+        "Dimension",
+      ),
+    );
+  }
+});
+
+test("a split fraction needs a stable local stack and a visible limit", () => {
+  const digits = [
+    { x: 29, y: 47, w: 10, h: 9, text: "1" },
+    { x: 39, y: 55, w: 10, h: 9, text: "4" },
+  ];
+  const start = { ...label('"'), w: 12 },
+    end = { ...label('" - ƀ"'), w: 50 };
+  const a = mask([51, 50, 6, 6]),
+    b = mask([51, 50, 6, 6], [68, 49, 31, 12]);
+  for (const reverse of [false, true]) {
+    const old = [...digits, start],
+      next = [...digits, end];
+    const r = reverse ? detect(b, a, next, old) : detect(a, b, old, next);
+    assert.equal(r[0].suggestion, "Dimension range");
+    assert.match(r[0].evidence, /1\/4″ .*verify unreadable/);
+    assert.ok(r[0].evidence.includes(reverse ? "removed" : "added"));
+  }
+  assert.notEqual(
+    detect(a, b, [start], [...digits, end])[0].suggestion,
+    "Dimension range",
+  );
+  assert.notEqual(
+    detect(a, b, [...digits, start], [...digits, digits[0], end])[0].suggestion,
+    "Dimension range",
+  );
+});

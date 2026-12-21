@@ -1,11 +1,13 @@
 # Readline Review for Linux
 
-Local pilot · 0.4.3 · Synthetic examples only until approved
+Local pilot · 0.7.0 · Synthetic examples only until approved
+
+Open **Markup → Properties** for snapping, scale detection and the editable PDF export. Hold Alt to bypass a snap. Confirm the printed scale against an independent dimension. See the main README for how to import a Readline PDF layer and what the export includes.
 
 ## Try it in two minutes
 
 1. Run **start** from the portable Redline-Desktop folder or launch Readline Review from the menu after installing the optional Debian package. The app opens its own window. It requires no account or local server.
-2. Create a unique passphrase and keep it in a password manager. There is no recovery feature. Choose **Try sample drawings**.
+2. Choose **Open temporary workspace** to compare and export without opening the project library. You can also run `./start --temporary`. Leaving this mode discards unsaved work. For the snapshot steps below, open the library instead. Create a unique passphrase and keep it in a password manager. There is no recovery feature. Choose **Compare sample**.
 3. Under **Review**, mark one region **Confirmed** and choose **Priced** under **Estimate**. Leave the estimate line empty. **Next pricing gap** returns to that region. Type *Workshop / 24* and check **Export → Review counts** again. This is a declaration by the reviewer. Verify it against the real estimate separately.
 4. Under **Project**, enter a project name in the library at the top and click **Save snapshot**. Wait for confirmation. Lock, unlock and click **Open**. Check the note, decision and estimate reference. The last completed comparison settings are restored even if the controls were changed later.
 5. Each save creates a separate snapshot. **Delete** removes just the selected saved copy after confirmation. The current review stays open in memory. Lock or close to leave it. Deletion cannot clean older backups.
@@ -39,6 +41,7 @@ python3 build.py
 python3 desktop/test_vault.py
 node engine.test.js
 python3 desktop/smoke.py
+python3 desktop/smoke_precision.py
 python3 desktop/package.py --deb
 ./Redline-Desktop/start
 ```

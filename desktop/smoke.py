@@ -67,6 +67,11 @@ def progress(view, result):
             evaluate("""(()=>{
               if(document.querySelector('#tab-review').getAttribute('aria-selected')!=='true')throw Error("Review tab not selected");
               const set=(id,value,event='input')=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event(event))};
+              document.getElementById('tab-markup').click();
+              document.getElementById('inkCount').click();
+              const sheet=document.querySelector('.inkSurface'), pos=sheet.getBoundingClientRect();
+              sheet.dispatchEvent(new PointerEvent('pointerdown',{isPrimary:true,button:0,clientX:pos.left+50,clientY:pos.top+50}));
+              if(document.getElementById('markTotal').textContent!=='1 · 1 counted')throw Error('Count tool failed');
               set('reviewType','Removed','change');
               set('note','SYNTHETIC secret note 742');set('issueRef','private-12');
               set('decision','Confirmed','change');set('projectName','Demo 743');
@@ -93,7 +98,9 @@ def progress(view, result):
             assert (note,decision,ref) == ('SYNTHETIC secret note 742','Confirmed','private-12')
             assert data[-3]=='Line 623'
             assert data[-4]=='Removed'
-            evaluate("""if(document.getElementById('sensitivity').value!=='6')throw Error('Comparison settings changed');
+            evaluate("""document.getElementById('tab-markup').click();
+                     if(document.getElementById('markTotal').textContent!=='1 · 1 counted')throw Error('Missing count on reload');
+                     if(document.getElementById('sensitivity').value!=='6')throw Error('Comparison settings changed');
                      document.getElementById('tab-export').click();document.querySelector('#showCounts').click()""", None)
             phase = 5
         elif phase == 5 and preview:
