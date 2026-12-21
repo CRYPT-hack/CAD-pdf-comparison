@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Scan lab · Readline Review</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1b2024;
+      --red: #bb3225;
+      --teal: #007e7a;
+      --rule: #d8d9d4;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f4ef;
+      color: var(--ink);
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1160px;
+      margin: auto;
+      padding: 24px clamp(16px, 4vw, 52px) 48px;
+    }
+    header,
+    .row,
+    .switches,
+    figcaption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #94948e;
+      padding-bottom: 15px;
+    }
+    .brand {
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      font-size: 20px;
+    }
+    .brand b {
+      color: var(--red);
+    }
+    small,
+    figcaption,
+    output,
+    .formula,
+    .index {
+      font:
+        600 13px/1.55 ui-monospace,
+        monospace;
+      letter-spacing: 0.04em;
+    }
+    .index {
+      color: var(--red);
+    }
+    h1 {
+      font-size: clamp(30px, 4.2vw, 52px);
+      line-height: 1.1;
+      letter-spacing: -0.045em;
+      margin: 28px 0 10px;
+    }
+    p {
+      margin: 0 0 16px;
+      max-width: 78ch;
+      color: #454c51;
+    }
+    .panels,
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    figure {
+      background: white;
+      min-width: 0;
+      margin: 0;
+      border: 1px solid var(--rule);
+    }
+    figcaption {
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--rule);
+      text-transform: uppercase;
+    }
+    figcaption span {
+      color: #616870;
+      font-size: 11px;
+    }
+    svg.plan {
+      width: 100%;
+      display: block;
+    }
+    .legend {
+      display: flex;
+      gap: 22px;
+      margin: 12px 0 20px;
+      font-size: 14px;
+      flex-wrap: wrap;
+    }
+    .legend span:before {
+      content: "";
+      display: inline-block;
+      background: var(--dot);
+      height: 10px;
+      width: 10px;
+      margin-right: 7px;
+    }
+    .controls {
+      grid-template-columns: 1.1fr 1fr;
+      gap: 22px;
+      border-top: 1px solid #989994;
+      padding-top: 18px;
+    }
+    label {
+      font-weight: 600;
+      font-size: 15px;
+    }
+    input {
+      accent-color: var(--red);
+      cursor: pointer;
+    }
+    input[type="range"] {
+      width: 100%;
+      margin: 6px 0 16px;
+    }
+    output {
+      font-size: 16px;
+      color: var(--red);
+    }
+    button {
+      border: 1px solid #8f918d;
+      background: transparent;
+      color: inherit;
+      border-radius: 4px;
+      padding: 7px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: white;
+    }
+    .readout {
+      background: #21282b;
+      color: white;
+      padding: 17px 20px;
+    }
+    .readout p {
+      color: #e0e4e1;
+      font-size: 14px;
+      margin: 5px 0 0;
+    }
+    .readout strong {
+      font-size: 36px;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      display: block;
+    }
+    .formula {
+      color: #a0dfd7;
+    }
+    .note {
+      font-size: 14px;
+      margin-top: 20px;
+    }
+    @media (max-width: 680px) {
+      .controls,
+      .panels {
+        grid-template-columns: 1fr;
+      }
+      .controls {
+        gap: 12px;
+      }
+      header small {
+        font-size: 11px;
+      }
+      .legend {
+        gap: 10px;
+      }
+      .plan {
+        max-height: 260px;
+      }
+    }
+
+    .ink {
+      margin-top: 34px;
+      border-top: 1px solid #94948e;
+      padding-top: 22px;
+    }
+    h2 {
+      letter-spacing: -0.035em;
+      font-size: clamp(24px, 3vw, 35px);
+      margin: 6px 0 9px;
+    }
+    .pixels {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      background: #e4e4df;
+      max-width: 210px;
+      margin: 16px auto;
+    }
+    .pixels span {
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      font: 12px monospace;
+    }
+    .scales {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .scales button[aria-pressed="true"] {
+      background: #263034;
+      color: white;
+      border-color: #263034;
+    }
+    .ink .controls {
+      border: 0;
+      align-items: center;
+    }
+    .ink .readout {
+      margin-top: 8px;
+    }
+  </style>
+  <main>
+    <header>
+      <div class="brand"><b>Readline</b> Review</div>
+      <small>SCAN LAB &nbsp; / &nbsp; 01</small>
+    </header>
+    <h1>Did the wall really move?</h1>
+    <p>
+      Change the scale and angle of the second scan. Watch what happens to the
+      wall edges and the new partition in room D.
+    </p>
+    <svg style="position: absolute; width: 0; height: 0" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+          <path d="M60 0H0V60" fill="none" stroke="#e6e8e6" stroke-width="2" />
+        </pattern>
+        <g
+          id="drawing"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="square"
+        >
+          <path
+            stroke-width="12"
+            d="M150 210H1350V750H825M675 750H150V210 M150 480H330M445 480H570V210M570 480V530M570 635V750M930 210V480H1060M1170 480H1350M930 480V750"
+          />
+          <path
+            stroke-width="5"
+            d="M675 750V600A150 150 0 0 1 825 750M330 480V365A115 115 0 0 1 445 480M1060 480V370A110 110 0 0 1 1170 480M570 530H675A105 105 0 0 1 570 635"
+          />
+          <path
+            stroke-width="4"
+            d="M245 210V188H470V210M1025 210V188H1250V210M150 580H129V680H150M1350 560H1371V681H1350M150 144V91M1350 144V91M150 119H645M855 119H1350M137 132L163 106M1337 132L1363 106"
+          />
+          <g stroke-width="5">
+            <rect x="200" y="538" width="198" height="153" />
+            <path
+              d="M248 538V691M285 538V691M322 538V691M359 538V691M200 614H378L353 596M378 614L353 632"
+            />
+          </g>
+          <text
+            x="750"
+            y="133"
+            text-anchor="middle"
+            font-size="40"
+            fill="currentColor"
+            stroke="none"
+            font-family="monospace"
+          >
+            1,200 px
+          </text>
+        </g>
+        <g
+          id="labels"
+          font-size="34"
+          font-family="monospace"
+          fill="#536068"
+          text-anchor="middle"
+        >
+          <text x="360" y="319">A</text>
+          <text x="750" y="350">B</text>
+          <text x="1140" y="319">C</text>
+          <text x="1140" y="628">D</text>
+          <path
+            stroke="#5a666d"
+            stroke-width="3"
+            d="M720 480H780M750 450V510"
+          />
+          <circle
+            cx="750"
+            cy="480"
+            r="12"
+            stroke="#5a666d"
+            stroke-width="3"
+            fill="white"
+          />
+          <circle
+            cx="1350"
+            cy="480"
+            r="33"
+            fill="none"
+            stroke="#4e5559"
+            stroke-width="3"
+            stroke-dasharray="7 5"
+          />
+          <text x="750" y="862" font-size="30">REFERENCE WIDTH 1,500 PX</text>
+        </g>
+      </defs>
+    </svg>
+    <div class="panels">
+      <figure>
+        <figcaption><b>01 / Raw overlay</b><span>Two scans</span></figcaption>
+        <svg
+          class="plan"
+          id="raw"
+          viewBox="0 0 1500 930"
+          role="img"
+          aria-label="Overlaid simulated scans before alignment"
+        ></svg>
+      </figure>
+      <figure>
+        <figcaption><b>02 / Aligned</b><span>Exact inverse</span></figcaption>
+        <svg
+          class="plan"
+          id="fixed"
+          viewBox="0 0 1500 930"
+          role="img"
+          aria-label="Ideal overlay after correcting rotation and scale"
+        ></svg>
+      </figure>
+    </div>
+    <div class="legend">
+      <span style="--dot: #008b86">Original</span
+      ><span style="--dot: #ce3c2e">Revised</span
+      ><span style="--dot: #00231b">Overlap</span>
+    </div>
+    <div class="controls">
+      <div>
+        <div class="row">
+          <label for="scale">Print scale</label
+          ><output id="size" for="scale"></output>
+        </div>
+        <input
+          id="scale"
+          type="range"
+          min="98"
+          max="102"
+          step=".05"
+          value="101.4"
+        />
+        <div class="row">
+          <label for="angle">Scan rotation</label
+          ><output id="rotation" for="angle"></output>
+        </div>
+        <input
+          id="angle"
+          type="range"
+          min="-1.5"
+          max="1.5"
+          step=".05"
+          value="0.85"
+        />
+        <div class="switches">
+          <label
+            ><input type="checkbox" id="edit" checked /> Add partition in room
+            D</label
+          ><button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+      <div class="readout">
+        <small>DRIFT AT THE CIRCLED POINT</small>
+        <strong id="drift" aria-live="polite"></strong>
+        <div class="formula">d = r √((s cos θ − 1)² + (s sin θ)²)</div>
+        <p>
+          Here r is 600 pixels from the center, s is the print scale as a ratio,
+          and θ is the rotation. Both effects grow with distance from the
+          center.
+        </p>
+      </div>
+    </div>
+    <p class="note">
+      <b>Try it.</b> Turn off the partition. Set rotation to zero and print
+      scale to 101%. The wall appears to move 6 pixels. This ideal example knows
+      the exact transformation. The app estimates it from edges on both sheets.
+      Always check printed dimensions before accepting a correction.
+    </p>
+
+    <section class="ink">
+      <small class="index">SCAN LAB &nbsp; / &nbsp; 02</small>
+      <h2>Did the line get thicker?</h2>
+      <p>
+        Each square is a grayscale pixel. A stroke moving sideways leaves light
+        pixels on one edge and dark ones on the other. A wider stroke adds
+        darkness without a matching loss.
+      </p>
+      <div class="controls">
+        <div class="panels" style="grid-template-columns: 1fr 1fr; gap: 8px">
+          <figure>
+            <figcaption>Original</figcaption>
+            <div class="pixels" id="oldInk"></div>
+          </figure>
+          <figure>
+            <figcaption>Revised</figcaption>
+            <div class="pixels" id="newInk"></div>
+          </figure>
+        </div>
+        <div>
+          <b>Compare a 5 × 5 patch</b>
+          <div
+            class="scales"
+            id="examples"
+            role="group"
+            aria-label="Coverage examples"
+          >
+            <button data-mode="shift">Shift</button>
+            <button data-mode="wide">Thicken</button>
+            <button data-mode="thin">Thin</button>
+            <button data-mode="faint">Fade</button>
+          </div>
+          <div class="readout" aria-live="polite">
+            <small>NET CHANGE IN DARKNESS</small>
+            <strong id="inkMass"></strong>
+            <div class="formula" id="ratio"></div>
+            <p id="inkCaption"></p>
+          </div>
+        </div>
+      </div>
+      <p class="note">
+        This example shows the coverage check alone. The app also considers
+        nearby strokes, the alignment and the strength of each pixel. A shift
+        that cancels here may still be a real edit.
+      </p>
+    </section>
+  </main>
+  <script>
+    const get = (id) => document.getElementById(id);
+    for (const id of ["raw", "fixed"]) {
+      get(id).innerHTML =
+        '<rect width="1500" height="930" fill="url(#grid)"/><use href="#drawing" color="#008b86"/><g class="second" style="mix-blend-mode:multiply" color="#ce3c2e"><use href="#drawing"/><rect class="partition" x="1073" y="560" width="14" height="190" fill="currentColor"/></g><use href="#labels"/>';
+    }
+    function update() {
+      const scale = +get("scale").value / 100,
+        angle = +get("angle").value,
+        theta = (angle * Math.PI) / 180;
+      get("size").textContent = (scale * 100).toFixed(2) + "%";
+      get("rotation").textContent = angle.toFixed(2) + "°";
+      get("drift").textContent =
+        (
+          600 * Math.hypot(scale * Math.cos(theta) - 1, scale * Math.sin(theta))
+        ).toFixed(2) + " px";
+      get("raw")
+        .querySelector(".second")
+        .setAttribute(
+          "transform",
+          "translate(750 480) rotate(" +
+            angle +
+            ") scale(" +
+            scale +
+            ") translate(-750 -480)",
+        );
+      document
+        .querySelectorAll(".partition")
+        .forEach(
+          (el) => (el.style.display = get("edit").checked ? "" : "none"),
+        );
+    }
+    document
+      .querySelectorAll("input")
+      .forEach((el) => el.addEventListener("input", update));
+    get("reset").onclick = () => {
+      get("scale").value = "101.4";
+      get("angle").value = ".85";
+      get("edit").checked = true;
+      update();
+    };
+    update();
+
+    function ink(mode) {
+      const profiles = {
+        shift: [
+          [245, 95, 95, 245, 245],
+          [245, 245, 95, 95, 245],
+        ],
+        wide: [
+          [245, 95, 245, 245, 245],
+          [245, 95, 95, 95, 245],
+        ],
+        thin: [
+          [245, 95, 95, 95, 245],
+          [245, 95, 245, 245, 245],
+        ],
+        faint: [
+          [245, 95, 95, 245, 245],
+          [245, 110, 110, 245, 245],
+        ],
+      };
+      const [a, b] = profiles[mode];
+      const paint = (id, vals) => {
+        get(id).innerHTML = Array.from({ length: 25 }, (_, i) => {
+          const g = vals[i % 5];
+          return (
+            '<span style="background:rgb(' +
+            g +
+            "," +
+            g +
+            "," +
+            g +
+            ");color:" +
+            (g < 128 ? "white" : "black") +
+            '">' +
+            g +
+            "</span>"
+          );
+        }).join("");
+      };
+      paint("oldInk", a);
+      paint("newInk", b);
+      const diff = a.map((v, i) => v - b[i]),
+        net = 5 * diff.reduce((t, d) => t + d, 0),
+        magnitude = 5 * diff.reduce((t, d) => t + Math.abs(d), 0);
+      const ratio = magnitude ? Math.abs(net) / magnitude : 0;
+      get("inkMass").textContent =
+        (net > 0 ? "+" : "") + (net / 255).toFixed(2) + " px equivalent";
+      get("ratio").textContent =
+        "Directional agreement " + (100 * ratio).toFixed(0) + "%";
+      get("inkCaption").textContent =
+        mode === "shift"
+          ? "Gains and losses cancel. The coverage check stays quiet."
+          : mode === "faint"
+            ? "All the differences have one sign, but the change is too small to pass the coverage test."
+            : (net > 0 ? "The center darkened." : "The center lightened.") +
+              " The net change exceeds four full black pixels, and more than 85% of the difference agrees.";
+      document
+        .querySelectorAll("[data-mode]")
+        .forEach((el) =>
+          el.setAttribute("aria-pressed", String(el.dataset.mode === mode)),
+        );
+    }
+    document
+      .querySelectorAll("[data-mode]")
+      .forEach((el) =>
+        el.addEventListener("click", () => ink(el.dataset.mode)),
+      );
+    ink("wide");
+  </script>
+</html>
