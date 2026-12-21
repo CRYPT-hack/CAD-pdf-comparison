@@ -58,7 +58,7 @@ function distance(mask, w, h, max) {
     }
   return out;
 }
-// Full-sheet image pairs only. Estimate a small rigid scan rotation. Score
+// Full-sheet image pairs only. Fit rigid motion first, then similarity and bounded affine fits. Score
 // both directions so that an insertion or deletion cannot win by cropping.
 function scanAlignment(a, b, w, h, initial) {
   if (initial.score === 0 || w < 180 || h < 180) return null;
@@ -99,10 +99,10 @@ function scanAlignment(a, b, w, h, initial) {
   const first = boundary(a),
     second = boundary(b);
   if (!first || !second) return null;
-  function rigid(angle, x, y) {
+  function similarity(angle, x, y, zoom = 1) {
     const rad = (angle * Math.PI) / 180,
-      c = Math.cos(rad),
-      s = Math.sin(rad);
+      c = zoom * Math.cos(rad),
+      s = zoom * Math.sin(rad);
     return {
       a: c,
       b: s,
@@ -147,7 +147,7 @@ function scanAlignment(a, b, w, h, initial) {
         loss(second[key], first.dist, inv, step))
     );
   }
-  const identity = rigid(0, 0, 0);
+  const identity = similarity(0, 0, 0);
   const baseline = Math.min(
     score(initial, 2, "check"),
     score(identity, 2, "check"),
@@ -167,7 +167,11 @@ function scanAlignment(a, b, w, h, initial) {
       if (Math.abs(angle) > 1.5) continue;
       for (let j = -radius; j <= radius; j++)
         for (let k = -radius; k <= radius; k++) {
-          const m = rigid(angle, centre.x + j * offset, centre.y + k * offset);
+          const m = similarity(
+            angle,
+            centre.x + j * offset,
+            centre.y + k * offset,
+          );
           const s = score(m, stride);
           if (s < min) {
             min = s;
@@ -176,14 +180,219 @@ function scanAlignment(a, b, w, h, initial) {
         }
     }
   }
-  const validation = score(best, 2, "check");
+  const rigidError = score(best, 2, "check");
+  const rigidFit =
+    Math.abs(best.angle) >= 0.05 &&
+    rigidError <= baseline * 0.65 &&
+    rigidError <= 0.8
+      ? best
+      : null;
+  // Keep a good rigid fit. Avoid explaining a new local detail by scaling
+  // the entire drawing. All steps are in the original page coordinate frame.
+  const ceiling = Math.min(baseline, rigidError);
+  if (ceiling < 0.32) return rigidFit;
+  let fit = identity,
+    logScale = 0;
+  // Search log(scale) so swapping A and B gives the same scale limits.
+  // Strides are even because each point occupies two array elements.
+  for (const [turn, offset, zoomStep, radius, zRadius, stride] of [
+    [0.2, 2 * unit, 0.005, 7, 4, 54],
+    [0.05, 0.5 * unit, 0.00125, 4, 3, 18],
+    [0.0125, 0.125 * unit, 0.0003125, 3, 3, 6],
+    [0.003125, 0.03125 * unit, 0.000078125, 2, 2, 2],
+  ]) {
+    const centre = fit,
+      baseZoom = logScale;
+    let min = score(centre, stride);
+    for (let z = -zRadius; z <= zRadius; z++) {
+      const exponent = baseZoom + z * zoomStep;
+      if (Math.abs(exponent) > 0.020001) continue;
+      const zoom = Math.exp(exponent);
+      for (let i = -radius; i <= radius; i++) {
+        const angle = centre.angle + i * turn;
+        if (Math.abs(angle) > 1.5) continue;
+        for (let j = -radius; j <= radius; j++)
+          for (let k = -radius; k <= radius; k++) {
+            const m = similarity(
+              angle,
+              centre.x + j * offset,
+              centre.y + k * offset,
+              zoom,
+            );
+            const value = score(m, stride);
+            if (value < min) {
+              min = value;
+              fit = m;
+              logScale = exponent;
+            }
+          }
+      }
+    }
+  }
+  // Require a spatially distributed improvement on held-out points. An
+  // enlargement confined to one viewport must not set the page transform.
+  const quadrants = [[], [], [], []];
+  for (let i = 0; i < first.check.length; i += 2) {
+    const x = first.check[i],
+      y = first.check[i + 1];
+    quadrants[Number(x >= cx) + 2 * Number(y >= cy)].push(x, y);
+  }
+  function supports(candidate, alternatives) {
+    let support = 0;
+    for (const q of quadrants) {
+      if (q.length < 48) continue;
+      const prior = Math.min(
+        ...alternatives.map((m) => loss(q, second.dist, m, 2)),
+      );
+      const current = loss(q, second.dist, candidate, 2);
+      if (current <= 0.8 && current + 0.08 < prior) support++;
+    }
+    return support >= 3;
+  }
+  const uniformError = score(fit, 2, "check");
+  const simpler = [identity, initial, best];
+  let fallback = rigidFit;
   if (
-    Math.abs(best.angle) < 0.05 ||
-    validation > baseline * 0.65 ||
-    validation > 0.8
+    Math.abs(logScale) >= 0.002 &&
+    uniformError <= Math.min(0.65, ceiling * 0.65) &&
+    supports(fit, simpler)
+  ) {
+    fit.scanScale = Math.exp(logScale);
+    fallback = fit;
+  }
+  const priorError = Math.min(ceiling, uniformError);
+  if (priorError < 0.34) return fallback;
+
+  // Non-square sampling pitch and paper feed skew need two extra degrees
+  // of freedom. Search the X and Y equations separately, keeping a common
+  // symmetric cost. Centering prevents small slopes from acting like shifts.
+  function affine(a, b, c, d, x, y) {
+    return {
+      a,
+      b,
+      c,
+      d,
+      x,
+      y,
+      e: cx + x - a * cx - c * cy,
+      f: cy + y - b * cx - d * cy,
+      kind: "AUTO",
+    };
+  }
+  function refine(seed) {
+    let m = seed;
+    for (const [delta, shift, radius, stride] of [
+      [0.004, 2 * unit, 5, 30],
+      [0.002, unit, 3, 14],
+      [0.00075, 0.375 * unit, 3, 6],
+      [0.00025, 0.125 * unit, 3, 2],
+      [0.00008, 0.04 * unit, 2, 2],
+    ]) {
+      for (const horizontal of [true, false]) {
+        const o = m;
+        let error = score(o, stride);
+        for (let i = -radius; i <= radius; i++)
+          for (let j = -radius; j <= radius; j++)
+            for (let k = -radius; k <= radius; k++) {
+              const candidate = horizontal
+                ? affine(
+                    o.a + i * delta,
+                    o.b,
+                    o.c + j * delta,
+                    o.d,
+                    o.x + k * shift,
+                    o.y,
+                  )
+                : affine(
+                    o.a,
+                    o.b + j * delta,
+                    o.c,
+                    o.d + i * delta,
+                    o.x,
+                    o.y + k * shift,
+                  );
+              if (
+                Math.abs(candidate.a - 1) > 0.023 ||
+                Math.abs(candidate.d - 1) > 0.023 ||
+                Math.abs(candidate.b) > 0.04 ||
+                Math.abs(candidate.c) > 0.04
+              )
+                continue;
+              const next = score(candidate, stride);
+              if (next < error) {
+                m = candidate;
+                error = next;
+              }
+            }
+      }
+    }
+    return m;
+  }
+  const m = refine(fit);
+  // Polar rotation and principal stretches (singular values). Test the
+  // inverse against the same limits, independent of the order of A and B.
+  const mean = Math.hypot(m.a + m.d, m.b - m.c) / 2,
+    halfGap = Math.hypot(m.a - m.d, m.b + m.c) / 2;
+  const angle = (Math.atan2(m.b - m.c, m.a + m.d) * 180) / Math.PI;
+  const sx = Math.hypot(m.a, m.b),
+    sy = Math.hypot(m.c, m.d);
+  const skew = (Math.asin((m.a * m.c + m.b * m.d) / (sx * sy)) * 180) / Math.PI;
+  if (
+    halfGap < 0.001 ||
+    mean - halfGap < Math.exp(-0.02) ||
+    mean + halfGap > Math.exp(0.02) ||
+    Math.abs(angle) > 1.5 ||
+    Math.abs(skew) > 0.65 ||
+    score(m, 2, "check") > Math.min(0.6, priorError * 0.65) ||
+    !supports(m, [...simpler, fit])
   )
-    return null;
-  return best;
+    return fallback;
+  m.angle = angle;
+  m.scanScale = Math.sqrt(m.a * m.d - m.b * m.c);
+  m.scanAffine = { sx, sy, skew };
+  return m;
+}
+
+// A comparison is undefined beyond either page. A resampling kernel can
+// also span the edge. Preserve those regions for review, never count them
+// as proven removals or use them to infer a changed measurement.
+function markScanCoverage(changes, diff, w, m, aw, ah, bw, bh) {
+  if (!m.optical && !m.scanAffine && !m.scanScale && !m.angle) return;
+  for (const box of changes) {
+    let unsupported = 0,
+      total = 0;
+    for (let y = box.y; y < box.y + box.h; y++)
+      for (let x = box.x; x < box.x + box.w; x++) {
+        const i = y * w + x;
+        if (!diff.all[i]) continue;
+        const { x: u, y: v } = m.optical
+          ? opticalPoint(m.optical, x + 0.5, y + 0.5)
+          : {
+              x: m.a * (x + 0.5) + m.c * (y + 0.5) + m.e,
+              y: m.b * (x + 0.5) + m.d * (y + 0.5) + m.f,
+            };
+        if (
+          Math.min(
+            x + 0.5,
+            y + 0.5,
+            aw - x - 0.5,
+            ah - y - 0.5,
+            u,
+            v,
+            bw - u,
+            bh - v,
+          ) < 1.5
+        )
+          unsupported++;
+        total++;
+      }
+    if (total && unsupported >= total * 0.8) {
+      box.suggestion = "Scan coverage";
+      box.evidence =
+        "Near the scan boundary. Verify the uncropped originals for missing ink.";
+      box.drift = true;
+    }
+  }
 }
 
 // A fixed white-paper threshold can make aged paper look like solid ink.
@@ -266,6 +475,42 @@ function reconcileScanEdges(diff, grayA, grayB, w, h, sensitivity, paperCut) {
   }
   return count;
 }
+// A thickened line can have the same binary neighbors on both sheets.
+// Recover coherent local darkening after allowing for interpolation noise.
+// A shifted edge usually gives opposing differences, which cancel here.
+function recoverScanStrokes(diff, a, b, w, h) {
+  let count = 0;
+  for (let y = 2; y < h - 2; y++)
+    for (let x = 2; x < w - 2; x++) {
+      const i = y * w + x;
+      if (
+        diff.all[i] ||
+        Math.abs(a[i] - b[i]) < 60 ||
+        Math.min(a[i], b[i]) > 155
+      )
+        continue;
+      let sum = 0,
+        abs = 0;
+      for (let v = -2; v <= 2; v++)
+        for (let u = -2; u <= 2; u++) {
+          const j = i + v * w + u,
+            d = b[j] - a[j];
+          sum += d;
+          abs += Math.abs(d);
+        }
+      if (
+        Math.abs(sum) < 4 * 255 ||
+        Math.abs(sum) < 0.85 * abs ||
+        sum * (b[i] - a[i]) <= 0
+      )
+        continue;
+      diff.strong ??= new Uint8Array(w * h);
+      diff.strong[i] = diff.all[i] = 1;
+      (sum > 0 ? diff.oldOnly : diff.newOnly)[i] = 1;
+      count++;
+    }
+  return count;
+}
 function similarScanTexture(src, other, origin, stride, threshold) {
   // JPEG and resampling can push very faint shared texture across the ink cut.
   // Require the same local tone and contrast on both sides. A single different
@@ -309,6 +554,7 @@ function corroboratedStroke(box, diff, w, h, a, b, threshold) {
     for (let x = box.x; x < box.x + box.w; x++) {
       const i = y * w + x;
       if (!diff.all[i]) continue;
+      if (diff.strong?.[i]) return false;
       if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) return false;
       const src = diff.oldOnly[i] ? a : b,
         other = diff.oldOnly[i] ? b : a;
@@ -761,6 +1007,8 @@ if (typeof module !== "undefined")
     changesFromMask,
     compareInk,
     scanAlignment,
+    markScanCoverage,
+    recoverScanStrokes,
     corroboratedStroke,
     scanPaperCut,
     reconcileScanEdges,
