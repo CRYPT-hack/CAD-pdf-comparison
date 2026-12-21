@@ -18,6 +18,7 @@ function installRibbon({ $, state, navigate, changeLocations }) {
     }
     $("setup").dataset.active = name;
     expand(true);
+    $("setup").dispatchEvent(new Event("tooltab"));
     if (focus) tab.focus({ preventScroll: true });
     tab.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
@@ -74,7 +75,7 @@ function installRibbon({ $, state, navigate, changeLocations }) {
       [state.A, state.B]
         .filter(Boolean)
         .map((x) => x.file.name.replace(/\.pdf$/i, ""))
-        .join("   →   ") || "New comparison";
+        .join("   →   ") || "Workshop   /   A-101    ·    Sample project";
     for (const k of ["A", "B"])
       $("drop" + k).title = $("info" + k).textContent || "Choose a PDF";
   }
@@ -101,6 +102,7 @@ function installRibbon({ $, state, navigate, changeLocations }) {
   }
   function update() {
     boq.sync();
+    $("stage").dispatchEvent(new Event("reviewsync"));
     if (!state.results) return;
     const counts = reviewCounts(state.results, state.runConfig);
     const gaps = counts.confirmedPricingGaps;
@@ -155,7 +157,7 @@ function installRibbon({ $, state, navigate, changeLocations }) {
     for (const row of $("sheetList").children)
       row.setAttribute("aria-current", String(+row.dataset.page === page));
     const card = $("sheet-" + page);
-    if (switched || scroll) $("results").scrollTop = 0;
+    if (switched) $("results").scrollTop = 0;
     $("flagGroup").hidden = $("review").hidden = !item.changes.length;
     $("flagCount").textContent = item.changes.length;
     if (!item.changes.length) {
@@ -229,6 +231,11 @@ function installRibbon({ $, state, navigate, changeLocations }) {
                 (row.changes.length === 1 ? "" : "s")
               : row.status),
       );
+      const thumb = document.createElement("img");
+      thumb.src = row.imgMarked || row.imgA || row.imgB;
+      thumb.alt = "";
+      thumb.loading = "lazy";
+      b.prepend(thumb);
       b.dataset.page = row.page;
       b.onclick = () => {
         if (row.changes.length)
@@ -260,5 +267,14 @@ function installRibbon({ $, state, navigate, changeLocations }) {
     const images = $("sheet-" + page)?.querySelectorAll(".drawing");
     if (images?.length) images[images.length - 1].click();
   };
-  return { enable, select, display, update, reset, sheets };
+  return {
+    enable,
+    select,
+    display,
+    update,
+    reset,
+    sheets,
+    choose,
+    showNavigation,
+  };
 }

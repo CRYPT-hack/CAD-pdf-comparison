@@ -96,6 +96,7 @@ function comparisonConfig(state, $) {
 }
 
 function installProjects({
+  ink,
   ribbon,
   $,
   state,
@@ -243,6 +244,7 @@ function installProjects({
         review: {
           format: "redline-review/1",
           key: await comparisonKey(),
+          markups: ink.save(),
           entries,
         },
       };
@@ -307,6 +309,7 @@ function installProjects({
         await comparisonKey(),
         flags.length,
       );
+      ink.restore(ink.validate(project.review.markups));
       flags.forEach(({ box }, i) => Object.assign(box, entries[i]));
       refreshIssues();
       if (flags.length) {

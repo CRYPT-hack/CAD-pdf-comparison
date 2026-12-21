@@ -7,7 +7,11 @@
     "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs";
   // WebKitGTK file origins can stall during the PDF.js module worker handshake.
   // Preload the bundled handler so PDF.js uses its loopback port in the desktop view.
-  if (window.webkit?.messageHandlers?.redline)
+  if (
+    window.webkit?.messageHandlers?.redline ||
+    (/AppleWebKit/.test(navigator.userAgent) &&
+      !/Chrome|Chromium/.test(navigator.userAgent))
+  )
     await import(pdfjsLib.GlobalWorkerOptions.workerSrc);
   if (!window.jspdf) throw Error("PDF exporter unavailable");
   const QUALITY = { standard: 1500, high: 3000, ultra: 4000 },
@@ -28,6 +32,15 @@
   };
 
   const ribbon = installRibbon({ $, state, changeLocations, navigate });
+  const desk = installDesk({
+    $,
+    state,
+    ribbon,
+    changeLocations,
+    renderPage,
+    pdfjsLib,
+  });
+  const ink = installMarkups({ $, state, ribbon, pdfjsLib });
   const escape = (s) =>
     String(s).replace(
       /[&<>\"]/g,
@@ -190,6 +203,7 @@
       root.append(row);
     });
     $("anchors").disabled = !matched;
+    $("readDimension").disabled = !matched;
   }
   $("byOrder").onclick = () => plan(true);
   $("byId").onclick = () => plan(false);
@@ -264,6 +278,9 @@
     // Leave the previous review intact on a failed upload, but prevent edits while replacing it.
     for (const id of [
       "setup",
+      "queue",
+      "quickOpen",
+      "quickSave",
       "summary",
       "stage",
       "review",
@@ -276,9 +293,12 @@
     $("compare").disabled = !ok;
     $("anchors").disabled = !ok || !firstPair();
     $("windowBtn").disabled = !ok;
+    $("readDimension").disabled = !ok || !firstPair();
     ribbon.enable();
+    desk.refresh();
   }
   function clearResults() {
+    ink.reset();
     ribbon.reset();
     $("stale").hidden = true;
     $("review").hidden = true;
@@ -318,19 +338,92 @@
 
   function allowClear() {
     return (
-      !changeLocations().some(
-        ({ box }) =>
-          box.ref ||
-          box.note ||
-          box.reviewType ||
-          box.estimateLine ||
-          (box.impact && box.impact !== "Pending") ||
-          (box.decision && box.decision !== "Unreviewed"),
-      ) ||
+      (!ink.hasWork() &&
+        !changeLocations().some(
+          ({ box }) =>
+            box.ref ||
+            box.note ||
+            box.reviewType ||
+            box.estimateLine ||
+            (box.impact && box.impact !== "Pending") ||
+            (box.decision && box.decision !== "Unreviewed"),
+        )) ||
       confirm(
-        "Discard decisions and notes? Cancel to export your review first.",
+        "Discard markups, calibration and review notes? Cancel to export first.",
       )
     );
+  }
+  const photoSubject = "Readline Review raster import";
+  // Flatten only the displayed pixels into the same offline PDF pipeline.
+  // Camera metadata, filenames aside, is never embedded in the project PDF.
+  async function drawingFile(source) {
+    if (
+      !/^image\/(jpeg|png)$/i.test(source.type) &&
+      !/\.(png|jpe?g)$/i.test(source.name)
+    )
+      return source;
+    const magic = new Uint8Array(await source.slice(0, 4).arrayBuffer());
+    if (
+      !(magic[0] === 255 && magic[1] === 216 && magic[2] === 255) &&
+      !(
+        magic[0] === 137 &&
+        magic[1] === 80 &&
+        magic[2] === 78 &&
+        magic[3] === 71
+      )
+    )
+      throw new Error("Invalid photo");
+    const url = URL.createObjectURL(source),
+      img = new Image(),
+      canvas = document.createElement("canvas");
+    try {
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth,
+        h = img.naturalHeight;
+      const scale = Math.min(
+        1,
+        6000 / Math.max(w, h),
+        Math.sqrt(MAX_PIXELS / (w * h)),
+      );
+      const width = (canvas.width = Math.round(scale * w)),
+        height = (canvas.height = Math.round(scale * h));
+      if (Math.min(width, height) < 40) throw new Error("Photo too small");
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      const blob = await new Promise((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.97),
+      );
+      if (!blob) throw new Error("Photo conversion failed");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const doc = new window.jspdf.jsPDF({
+        unit: "pt",
+        format: [width / 2, height / 2],
+        orientation: width > height ? "landscape" : "portrait",
+      });
+      // Reopening an identical photo should not change the review fingerprint.
+      if (window.crypto?.subtle) {
+        const digest = new Uint8Array(
+          await crypto.subtle.digest("SHA-256", bytes),
+        );
+        doc.setFileId(
+          Array.from(digest.slice(0, 16), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join(""),
+        );
+        doc.setCreationDate("D:20000101000000+00'00'");
+      }
+      doc.setProperties({ subject: photoSubject });
+      doc.addImage(bytes, "JPEG", 0, 0, width / 2, height / 2);
+      return new File([doc.output("arraybuffer")], source.name + ".pdf", {
+        type: "application/pdf",
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+      canvas.width = canvas.height = 0;
+    }
   }
   async function loadFiles(files, demo = false) {
     if (state.busy || !allowClear()) return;
@@ -340,7 +433,8 @@
     state.busy = true;
     ready();
     try {
-      for (const [key, file] of Object.entries(files)) {
+      for (const [key, source] of Object.entries(files)) {
+        const file = await drawingFile(source);
         const task = pdfjsLib.getDocument({
           data: await file.arrayBuffer(),
           isEvalSupported: false,
@@ -351,10 +445,26 @@
         const pdf = await task.promise;
         Object.assign(pending[key], {
           pdf,
+          photo:
+            file !== source ||
+            (/\.(?:png|jpe?g)\.pdf$/i.test(file.name) &&
+              (await pdf.getMetadata().catch(() => null))?.info?.Subject ===
+                photoSubject),
           pages: pdf.numPages,
           ids: await sheetIds(pdf),
         });
       }
+      // Starting a real job after the tutorial must never pair a customer
+      // drawing with the other half of the bundled example.
+      if (state.sample && !demo) {
+        for (const side of ["A", "B"])
+          if (!pending[side]) {
+            state[side]?.task.destroy().catch(console.warn);
+            state[side] = null;
+            $("info" + side).textContent = "PDF, JPG or PNG";
+          }
+      }
+      state.sample = demo;
       if (state.results) $("projectName").value = "";
       clearResults();
       for (const [key, value] of Object.entries(pending)) {
@@ -393,7 +503,9 @@
       for (const v of Object.values(pending))
         v.task.destroy().catch(console.warn);
       console.error(err);
-      alert("Could not open the drawing. Choose an unlocked, valid PDF.");
+      alert(
+        "Could not open the drawing. Choose an unlocked PDF or a valid JPEG or PNG drawing.",
+      );
       return;
     } finally {
       $("status").classList.remove("show");
@@ -465,7 +577,11 @@
     );
   }
   $("demo").onclick = () =>
+    loadFiles({ A: workshopSheet(false), B: workshopSheet(true) }, true);
+  $("legacyDemo").onclick = () => {
+    $("deskHelp").close();
     loadFiles({ A: sample(false), B: sample(true) }, true);
+  };
 
   function addDrop(dropId, inputId, infoId, key) {
     const drop = $(dropId),
@@ -927,7 +1043,12 @@
   // Re-render the source vectors, rather than enlarging the earlier image.
   // Never drop a region or decide its review status when detail is inconclusive.
   async function recheckFineMarks(changes, ra, rb, matrix, options) {
-    if (state.quality !== "standard" || options.roi || options.sensitivity < 6)
+    if (
+      matrix.optical ||
+      state.quality !== "standard" ||
+      options.roi ||
+      options.sensitivity < 6
+    )
       return;
     const candidates = changes.filter(
       (box) => box.suggestion === "Uncertain" && box.pixels < 5 && !box.drift,
@@ -1009,7 +1130,7 @@
     options,
   ) {
     if (
-      !matrix.angle ||
+      (!matrix.optical && !matrix.angle && !matrix.scanScale) ||
       options.roi ||
       options.ignoreMarkup ||
       options.sensitivity >= 8 ||
@@ -1019,7 +1140,7 @@
       w * h * 4 > MAX_PIXELS
     )
       return boxes;
-    const fine = async (source, m) => {
+    const fine = async (source, m, optical) => {
       const canvas = document.createElement("canvas");
       canvas.width = 2 * w;
       canvas.height = 2 * h;
@@ -1031,6 +1152,7 @@
           transform: [m.a, m.b, m.c, m.d, m.e * 2, m.f * 2],
           background: "white",
         }).promise;
+        if (optical) rectifyCanvas(canvas, optical, 2);
         return gray(pixels(canvas), 2 * w, 2 * h, false);
       } finally {
         canvas.width = canvas.height = 0;
@@ -1039,7 +1161,11 @@
     let a, b;
     try {
       a = await fine(ra, ident());
-      b = await fine(rb, inverse(matrix));
+      b = await fine(
+        rb,
+        matrix.optical ? ident() : inverse(matrix),
+        matrix.optical,
+      );
     } catch {
       return boxes;
     }
@@ -1050,11 +1176,67 @@
     matrix.matchedStrokes = boxes.length - keep.length;
     return keep;
   }
+  // Combine the PDF display transform and the fitted inverse before sampling.
+  // A second resize of the raster would soften only the revised side.
+  function rectifyCanvas(canvas, model, k) {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const out = ctx.createImageData(canvas.width, canvas.height);
+    rectifyRGBA(
+      pixels(canvas),
+      out.data,
+      canvas.width,
+      canvas.height,
+      model,
+      k,
+    );
+    ctx.putImageData(out, 0, 0);
+  }
+  async function renderAlignedScan(source, w, h, m, supersample = false) {
+    const canvas = document.createElement("canvas");
+    const k = supersample ? 2 : 1;
+    canvas.width = w * k;
+    canvas.height = h * k;
+    const inv = m.optical ? ident() : inverse(m);
+    try {
+      await source.page.render({
+        canvasContext: canvas.getContext("2d", { willReadFrequently: true }),
+        viewport: drawingViewport(source.page, source.scale * k),
+        transform: [inv.a, inv.b, inv.c, inv.d, inv.e * k, inv.f * k],
+        background: "white",
+      }).promise;
+      if (m.optical) rectifyCanvas(canvas, m.optical, k);
+      if (supersample) {
+        const out = document.createElement("canvas");
+        out.width = w;
+        out.height = h;
+        out
+          .getContext("2d", { willReadFrequently: true })
+          .drawImage(canvas, 0, 0, w, h);
+        canvas.width = canvas.height = 0;
+        return out;
+      }
+      return canvas;
+    } catch {
+      canvas.width = canvas.height = 0;
+      return null;
+    }
+  }
+
   async function analysePair(ra, rb, options, before, rawB) {
     const w = Math.max(ra.canvas.width, rb.canvas.width),
       h = Math.max(ra.canvas.height, rb.canvas.height),
-      a = pad(ra.canvas, w, h),
-      b = pad(rb.canvas, w, h),
+      // A PDF hairline can snap to one full screen pixel while a photo
+      // averages partial pixel coverage. Render both with the same sampling.
+      matchSampling =
+        options.photo &&
+        state.quality === "standard" &&
+        4 * w * h <= MAX_PIXELS,
+      a =
+        (matchSampling && (await renderAlignedScan(ra, w, h, ident(), true))) ||
+        pad(ra.canvas, w, h),
+      b =
+        (matchSampling && (await renderAlignedScan(rb, w, h, ident(), true))) ||
+        pad(rb.canvas, w, h),
       pa = pixels(a),
       pb = pixels(b),
       scan =
@@ -1093,9 +1275,59 @@
     }
     if (scan) {
       matrix = scanAlignment(maskA, maskB, w, h, matrix) || matrix;
+      if (
+        !options.ignoreMarkup &&
+        ra.canvas.width === rb.canvas.width &&
+        (ra.canvas.height === rb.canvas.height ||
+          (options.photo &&
+            Math.abs(ra.canvas.height - rb.canvas.height) <= 0.02 * h)) &&
+        matrix.score !== 0
+      )
+        matrix =
+          fitOptics(
+            gray(pa, w, h, false),
+            gray(pb, w, h, false),
+            w,
+            h,
+            matrix,
+          ) || matrix;
       if (paperCut) matrix.paperCut = paperCut;
     }
-    const aligned = warp(b, w, h, matrix),
+    // PDF renderPage normalizes to a common width, even with Page alignment.
+    // A zero-flag result alone cannot prove that the print scales agree.
+    if (
+      Math.max(
+        Math.abs(Math.log(ra.pageWidth / rb.pageWidth)),
+        Math.abs(Math.log(ra.pageHeight / rb.pageHeight)),
+      ) > 0.002
+    )
+      matrix.mediaChange = true;
+    if (
+      matrix.kind === "AUTO" &&
+      !matrix.scanScale &&
+      !matrix.optical &&
+      Math.max(
+        Math.abs(Math.hypot(matrix.a, matrix.b) - 1),
+        Math.abs(Math.hypot(matrix.c, matrix.d) - 1),
+      ) > 0.002
+    )
+      matrix.boundsScale = true;
+    const registered =
+      (matrix.optical || matrix.angle || matrix.scanScale) &&
+      (await renderAlignedScan(
+        rb,
+        w,
+        h,
+        matrix,
+        !!(matrix.optical || matrix.scanAffine) &&
+          state.quality === "standard" &&
+          4 * w * h <= MAX_PIXELS,
+      ));
+    if (matrix.optical && !registered)
+      throw Error(
+        "Could not rectify this scan. Try Standard detail or Page alignment.",
+      );
+    const aligned = registered || warp(b, w, h, matrix),
       alignedPixels = pixels(aligned),
       maskAligned = inkMask(
         alignedPixels,
@@ -1117,16 +1349,34 @@
         state.quality === "standard",
       ),
       after = alignedText(rawB, inverse(matrix));
-    if (matrix.angle && !options.ignoreMarkup && options.sensitivity < 8) {
+    if (
+      (matrix.optical || matrix.angle || matrix.scanScale) &&
+      !options.ignoreMarkup &&
+      options.sensitivity < 8
+    ) {
+      const grayA = gray(pa, w, h, false),
+        grayB = gray(alignedPixels, w, h, false);
       matrix.softEdges = reconcileScanEdges(
         comparison,
-        gray(pa, w, h, false),
-        gray(alignedPixels, w, h, false),
+        grayA,
+        grayB,
         w,
         h,
         options.sensitivity,
         paperCut,
       );
+      if (
+        (matrix.scanScale || matrix.optical) &&
+        state.quality === "standard" &&
+        options.sensitivity >= 6
+      )
+        matrix.densityPixels = recoverScanStrokes(
+          comparison,
+          grayA,
+          grayB,
+          w,
+          h,
+        );
     }
     const regions = flagDrift(changesFromMask(comparison.all, w, h), w, h);
     const changes = classifyRegions({
@@ -1150,6 +1400,17 @@
       roi: options.roi,
     });
     await recheckFineMarks(changes, ra, rb, matrix, options);
+    if (scan)
+      markScanCoverage(
+        changes,
+        comparison,
+        w,
+        matrix,
+        ra.canvas.width,
+        ra.canvas.height,
+        rb.canvas.width,
+        rb.canvas.height,
+      );
     const marked = markupCanvas(aligned, changes, options.dimmer),
       overlay = overlayCanvas(
         a,
@@ -1173,18 +1434,45 @@
       after,
     };
   }
+  function opticalNote(o) {
+    const labels = [];
+    if (o.perspective >= 0.0018) labels.push("PERSPECTIVE");
+    if (o.bow >= (1.35 * o.r) / 750)
+      labels.push(o.axis ? "STRONG PAGE BOW" : "PAGE BOW");
+    return labels.join(" + ");
+  }
   function matrixNote(m) {
-    if (m.kind === "PAGE") return "PAGE ALIGN";
-    if (m.kind === "MANUAL") return "MANUAL 3-POINT ALIGN";
+    const media = m.mediaChange
+      ? " · PDF PAGE SIZE DIFFERS · CHECK DIMENSIONS"
+      : "";
+    if (m.kind === "PAGE") return "PAGE ALIGN" + media;
+    if (m.kind === "MANUAL") return "MANUAL 3-POINT ALIGN" + media;
+    if (m.optical)
+      return (
+        "AUTO ALIGN · " + opticalNote(m.optical) + " · CHECK DIMENSIONS" + media
+      );
     const scale = (
       ((Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) / 2) *
       100
     ).toFixed(2);
     return (
       "AUTO ALIGN · " +
-      scale +
-      "% SCALE" +
+      (m.scanAffine ? "AFFINE SCAN" : scale + "% SCALE") +
       (m.angle ? " · SCAN SKEW " + m.angle.toFixed(2) + "°" : "") +
+      (m.scanAffine
+        ? " · X " +
+          (100 * m.scanAffine.sx).toFixed(2) +
+          "% · Y " +
+          (100 * m.scanAffine.sy).toFixed(2) +
+          "% · SHEAR " +
+          m.scanAffine.skew.toFixed(2) +
+          "° · CHECK DIMENSIONS"
+        : m.scanScale
+          ? " · UNIFORM RESCALE · CHECK DIMENSIONS"
+          : "") +
+      media +
+      (m.boundsScale ? " · EXTENT FIT · CHECK DIMENSIONS" : "") +
+      (m.densityPixels ? " · " + m.densityPixels + " INK COVERAGE PX" : "") +
       (m.paperCut ? " · TINTED PAPER" : "") +
       (m.matchedStrokes
         ? " · " + m.matchedStrokes + " STROKES MATCHED AT 2×"
@@ -1261,11 +1549,22 @@
             renderPage(state.A.pdf, pageA, QUALITY[state.quality]),
             renderPage(state.B.pdf, pageB, QUALITY[state.quality]),
           ]);
-          const [textA, textB] = await Promise.all([
-              textItems(state.A.pdf, pageA, ra),
-              textItems(state.B.pdf, pageB, rb),
-            ]),
-            analysis = await analysePair(ra, rb, options, textA, textB),
+          // A photograph has no comparable text layer. Avoid treating an
+          // entire sheet of selectable labels as removed or newly added.
+          const photo = state.A.photo || state.B.photo;
+          const [textA, textB] = photo
+              ? [[], []]
+              : await Promise.all([
+                  textItems(state.A.pdf, pageA, ra),
+                  textItems(state.B.pdf, pageB, rb),
+                ]),
+            analysis = await analysePair(
+              ra,
+              rb,
+              { ...options, photo },
+              textA,
+              textB,
+            ),
             asTags = (runs) =>
               runs
                 .map((t) => ({ ...t, text: normalText(t.text) }))
@@ -1279,6 +1578,7 @@
             page,
             ...row,
             status: analysis.changes.length ? "changed" : "same",
+            sourceScale: ra.scale,
             w: analysis.w,
             h: analysis.h,
             matrix: analysis.matrix,
@@ -1310,6 +1610,7 @@
             page,
             ...row,
             status: "added",
+            sourceScale: r.scale,
             w: c.width,
             h: c.height,
             matrix: ident(),
@@ -1339,6 +1640,7 @@
             page,
             ...row,
             status: "removed",
+            sourceScale: r.scale,
             w: r.canvas.width,
             h: r.canvas.height,
             matrix: ident(),
@@ -1422,8 +1724,23 @@
         : "") +
       (added ? " · <b>" + added + " ADDED</b>" : "") +
       (removed ? " · <b>" + removed + " REMOVED</b>" : "");
-    if (r.some((item) => item.matrix.angle || item.matrix.paperCut))
+    if (
+      r.some(
+        (item) =>
+          item.matrix.angle || item.matrix.scanScale || item.matrix.paperCut,
+      )
+    )
       words += " · SCAN CORRECTION · VERIFY OVERLAY";
+    if (r.some((item) => item.matrix.optical))
+      words += " · SCAN RECTIFIED · VERIFY OVERLAY AND DIMENSIONS";
+    if (r.some((item) => item.matrix.mediaChange))
+      words += " · PDF PAGE SIZE DIFFERS · CHECK DIMENSIONS";
+    if (r.some((item) => item.matrix.scanAffine))
+      words += " · UNEQUAL STRETCH OR SHEAR";
+    if (r.some((item) => item.matrix.scanScale || item.matrix.boundsScale))
+      words += " · SCALE ADJUSTED · CHECK DIMENSIONS";
+    if (state.A.photo || state.B.photo)
+      words += " · IMAGE IMPORT · VERIFY CROP AND SCALE";
     if (state.roi) words += " · WINDOW ACTIVE";
     $("summaryText").innerHTML = words;
     $("summary").classList.add("show");
@@ -1636,6 +1953,7 @@
     $("reviewType").value = box.reviewType || "";
     $("suggestion").textContent = box.suggestion;
     $("evidence").textContent = box.evidence;
+    $("readFlag").hidden = !(item.pageA && item.pageB);
     $("classification").classList.toggle(
       "caution",
       box.drift || box.suggestion === "Uncertain",
@@ -1656,6 +1974,7 @@
   };
   window.addEventListener("beforeunload", (e) => {
     if (
+      ink.hasWork() ||
       changeLocations().some(
         ({ box }) =>
           box.ref ||
@@ -1870,6 +2189,7 @@
           key,
           settings: state.settings,
           pairs: state.results.map((r) => [r.pageA, r.pageB]),
+          markups: ink.save(),
           entries,
         });
         const blob = new Blob([payload], { type: "application/json" });
@@ -1893,10 +2213,12 @@
           throw Error("Choose a valid Readline Review checkpoint.");
         }
         const entries = validatedEntries(saved, key, flags.length);
+        const layers = ink.validate(saved.markups);
         if (!allowClear()) {
           status.textContent = "Restore cancelled.";
           return;
         }
+        ink.restore(layers);
         flags.forEach(({ box }, i) => Object.assign(box, entries[i]));
         refreshIssues();
         if (flags.length) navigate(0);
@@ -2006,7 +2328,12 @@
     for (const item of state.results) {
       const settings =
         state.settings +
-        (item.matrix.angle || item.matrix.paperCut
+        (item.matrix.optical ||
+        item.matrix.angle ||
+        item.matrix.scanScale ||
+        item.matrix.paperCut ||
+        item.matrix.mediaChange ||
+        item.matrix.boundsScale
           ? " · " + matrixNote(item.matrix)
           : "");
       const prefix = [
@@ -2206,6 +2533,209 @@
   });
   $("anchors").addEventListener("click", openAnchors);
 
+  // Local, explicitly selected numeric crops. Re-render the original PDF
+  // so that overlay colors and the fitted warp cannot change a digit.
+  async function openDigits(location) {
+    const row = location?.item || firstPair();
+    if (!row?.pageA || !row?.pageB) return;
+    const m = (state.modal = {
+      type: "digits",
+      trigger: document.activeElement,
+      side: "A",
+      reads: {},
+      clips: {},
+      seq: 0,
+    });
+    $("workspace").inert = true;
+    $("modal").classList.add("show");
+    $("modal").focus();
+    $("modalContent").innerHTML =
+      `<div class="modal-head"><div><h2>Read a dimension</h2>
+      <p>Original PDF pixels · Offline · Verify both crops before using a reading.</p></div><span class="spacer"></span>
+      <button class="button" id="closeModal">Close</button></div>
+      <div class="modal-body">
+      <div class="read-tools"><button class="button" id="digitA">A · Previous</button>
+      <button class="button" id="digitB">B · Revised</button>
+      <button class="button" id="digitFull">Whole sheet</button>
+      <span id="digitStep" role="status"></span></div>
+      <div class="align-pane" id="digitPane"><canvas id="digitView"></canvas><i class="roi-draft" hidden></i></div>
+      <div id="digitReads" aria-live="polite"></div>
+      <p>Use a horizontal number with a little white space on all sides. Include inch marks or omit units. Include the complete fraction and its separator. Exclude arrows, signs, adjacent dimensions and tolerances.</p>
+      </div>`;
+    $("closeModal").onclick = closeModal;
+    const view = $("digitView"),
+      pane = $("digitPane"),
+      rect = pane.querySelector("i"),
+      hint = $("digitStep");
+    const ctx = view.getContext("2d", { willReadFrequently: true });
+    let ready = false,
+      zoom = false,
+      drag = null;
+    function results() {
+      const { A, B } = m.reads;
+      $("digitReads").innerHTML =
+        ["A", "B"]
+          .map((side) => {
+            const reading = m.reads[side];
+            const preview = m.clips[side]
+              ? '<img alt="Selected ' +
+                side +
+                ' crop" src="' +
+                m.clips[side] +
+                '">'
+              : "";
+            return (
+              "<div>" +
+              preview +
+              "<b>" +
+              side +
+              "</b> " +
+              (reading === undefined
+                ? "Choose a number"
+                : reading
+                  ? escape(reading.text) +
+                    (reading.inches ? "″" : " · verify unit")
+                  : "Unclear · reselect") +
+              "</div>"
+            );
+          })
+          .join("") +
+        (A && B
+          ? "<div>" +
+            (dimensionReader.equal(A.text, B.text)
+              ? "Same number"
+              : "Different numbers") +
+            " · verify units and scale</div>"
+          : "");
+    }
+    function center(side) {
+      if (!location) return;
+      const { box, item } = location;
+      let pt = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+      if (side === "B")
+        pt = item.matrix.optical
+          ? opticalPoint(item.matrix.optical, pt.x, pt.y)
+          : point(item.matrix, pt.x, pt.y);
+      return { x: pt.x / item.w, y: pt.y / item.h };
+    }
+    async function show(side, focus) {
+      if (state.modal !== m) return;
+      m.side = side;
+      const seq = ++m.seq;
+      const doc = state[side].pdf,
+        pageNo = row["page" + side];
+      ready = false;
+      drag = null;
+      rect.hidden = true;
+      hint.textContent = "Rendering page " + pageNo + "…";
+      for (const s of ["A", "B"])
+        $("digit" + s).classList.toggle("primary", s === side);
+      try {
+        const page = await doc.getPage(pageNo),
+          base = drawingViewport(page, 1);
+        const scale = (focus ? 6000 : 1500) / Math.max(base.width, base.height);
+        const vp = drawingViewport(page, scale);
+        const temp = document.createElement("canvas");
+        temp.width = focus ? 1100 : Math.ceil(vp.width);
+        temp.height = focus ? 390 : Math.ceil(vp.height);
+        const tx = focus ? Math.round(temp.width / 2 - vp.width * focus.x) : 0;
+        const ty = focus
+          ? Math.round(temp.height / 2 - vp.height * focus.y)
+          : 0;
+        await page.render({
+          canvasContext: temp.getContext("2d"),
+          viewport: vp,
+          transform: [1, 0, 0, 1, tx, ty],
+          background: "white",
+        }).promise;
+        if (state.modal !== m || seq !== m.seq) return;
+        view.width = temp.width;
+        view.height = temp.height;
+        ctx.drawImage(temp, 0, 0);
+        zoom = !!focus;
+        ready = true;
+        pane.classList.toggle("overview", !zoom);
+        hint.textContent =
+          "Page " +
+          pageNo +
+          " · " +
+          (zoom
+            ? "Drag a box around one number."
+            : "Click a dimension to zoom in.");
+      } catch {
+        if (state.modal === m && seq === m.seq)
+          hint.textContent = "Page unavailable. Try the other sheet.";
+      }
+    }
+    for (const s of ["A", "B"])
+      $("digit" + s).onclick = () => show(s, center(s));
+    $("digitFull").onclick = () => show(m.side);
+    function region(e) {
+      const pt = normalisedPoint(view, e);
+      const x = Math.min(pt.x, drag.x),
+        y = Math.min(pt.y, drag.y),
+        w = Math.abs(pt.x - drag.x),
+        h = Math.abs(pt.y - drag.y);
+      rect.hidden = false;
+      rect.style.cssText =
+        "left:" +
+        100 * x +
+        "%;top:" +
+        100 * y +
+        "%;width:" +
+        100 * w +
+        "%;height:" +
+        100 * h +
+        "%";
+      return [
+        Math.floor(x * view.width),
+        Math.floor(y * view.height),
+        Math.ceil(w * view.width),
+        Math.ceil(h * view.height),
+      ];
+    }
+    view.onpointerdown = (e) => {
+      if (!ready || !e.isPrimary) return;
+      const pt = normalisedPoint(view, e);
+      if (!zoom) {
+        show(m.side, pt);
+        return;
+      }
+      view.setPointerCapture(e.pointerId);
+      drag = pt;
+      rect.hidden = true;
+    };
+    view.onpointermove = (e) => {
+      if (ready && drag && e.isPrimary) region(e);
+    };
+    view.onpointercancel = () => {
+      drag = null;
+      rect.hidden = true;
+    };
+    view.onpointerup = (e) => {
+      if (!ready || !drag || !e.isPrimary) return;
+      const box = region(e);
+      drag = null;
+      m.reads[m.side] = null;
+      delete m.clips[m.side];
+      if (box[2] >= 4 && box[3] >= 10) {
+        const patch = ctx.getImageData(...box);
+        const clip = document.createElement("canvas");
+        clip.width = patch.width;
+        clip.height = patch.height;
+        clip.getContext("2d").putImageData(patch, 0, 0);
+        m.clips[m.side] = clip.toDataURL("image/png");
+        m.reads[m.side] = dimensionReader.read(patch);
+      }
+      results();
+    };
+    results();
+    await show("A", center("A"));
+  }
+  $("readDimension").onclick = () => openDigits();
+  $("readFlag").onclick = () =>
+    openDigits(changeLocations()[state.currentChange]);
+
   async function openWindow() {
     if (!state.A) return;
     state.modal = {
@@ -2363,7 +2893,7 @@
     }
   });
 
-  $("exportPdf").addEventListener("click", () => {
+  $("exportPdf").addEventListener("click", async () => {
     if (!state.results || !window.jspdf) return;
     const { jsPDF } = window.jspdf;
     let doc = null;
@@ -2378,10 +2908,11 @@
           hotfixes: ["px_scaling"],
         });
       else doc.addPage([item.w, item.h + band], orientation);
-      const image =
+      const background =
         state.view === "overlay" && item.imgOverlay
           ? item.imgOverlay
           : item.imgMarked || item.imgA;
+      const image = await ink.flatten(item, background);
       if (image) doc.addImage(image, "JPEG", 0, 0, item.w, item.h);
       doc.setFillColor(20, 42, 56);
       doc.rect(0, item.h, item.w, band, "F");
@@ -2417,6 +2948,7 @@
     );
   });
   installProjects({
+    ink,
     ribbon,
     $,
     state,
@@ -2447,7 +2979,7 @@
       return true;
     },
   });
-  $("startSample").onclick = () => $("demo").click();
+
   $("workspace").inert = false;
   $("startup").hidden = true;
   ready();
