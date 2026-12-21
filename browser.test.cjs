@@ -44,7 +44,7 @@ const assert = require("node:assert/strict");
     const focused = async () => p.evaluate(() => document.activeElement.id);
     assert.ok(await p.isDisabled("#compare"));
     assert.ok(await p.isDisabled("#saveSession"));
-    assert.equal(await p.locator('[role="tab"]').count(), 5);
+    assert.equal(await p.locator('[role="tab"]').count(), 6);
     assert.ok(
       await p.evaluate(() => {
         const ids = [...document.querySelectorAll("[id]")].map((x) => x.id);

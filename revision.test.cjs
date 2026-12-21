@@ -136,3 +136,76 @@ test("offline PDF review against known changes at three detail levels and revers
     await browser.close();
   }
 });
+
+test("PDF size change alone does not imply a new nominal length", async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.BROWSER,
+    args: ["--disable-brave-extension"],
+  });
+  try {
+    const p = await browser.newPage({
+      offline: true,
+      viewport: { width: 1430, height: 960 },
+    });
+    p.setDefaultTimeout(90000);
+    for (const text of ["1200 mm", "1250 mm", "120 cm", "1200 mm Min."]) {
+      await p.goto(
+        pathToFileURL(process.env.BUILD || "Redline-Review.html").href,
+      );
+      await p.waitForSelector("#workspace:not([inert])");
+      for (const id of ["A", "B"]) {
+        await p.evaluate(
+          ({ id, text }) => {
+            const s = id === "A" ? 1 : 1.012;
+            const doc = new window.jspdf.jsPDF({
+              unit: "pt",
+              format: [600 * s, 450 * s],
+              orientation: "landscape",
+            });
+            doc.setLineWidth(1 * s);
+            doc.rect(20 * s, 20 * s, 560 * s, 410 * s);
+            doc.line(110 * s, 230 * s, 350 * s, 230 * s);
+            for (const x of [110, 350])
+              doc.line(x * s, 207 * s, x * s, 250 * s);
+            doc.setFontSize(12 * s);
+            doc.text(id === "A" ? "1200 mm" : text, 216 * s, 220 * s);
+            const dt = new DataTransfer();
+            dt.items.add(
+              new File([doc.output("arraybuffer")], id + ".pdf", {
+                type: "application/pdf",
+              }),
+            );
+            const input = document.querySelector("#file" + id);
+            input.files = dt.files;
+            input.dispatchEvent(new Event("change"));
+          },
+          { id, text },
+        );
+        await p.waitForSelector("#setup:not([inert])");
+      }
+      await p.click("#tab-compare");
+      await p.click("[data-quality=standard]");
+      await p.click("#compare");
+      await p.waitForSelector("#summary.show");
+      assert.match(await p.innerText("#summaryText"), /PDF PAGE SIZE DIFFERS/);
+      const flags = p.locator("#flagList button"),
+        out = [];
+      for (let i = 0; i < (await flags.count()); i++) {
+        await flags.nth(i).click();
+        out.push(await p.innerText("#suggestion"));
+      }
+      console.log("1.2% larger page", text, out);
+      assert.deepEqual(
+        out,
+        {
+          "1200 mm": [],
+          "1250 mm": ["Dimension changed"],
+          "120 cm": ["Dimension notation"],
+          "1200 mm Min.": ["Dimension qualifier"],
+        }[text],
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});

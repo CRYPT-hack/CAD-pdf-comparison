@@ -41,7 +41,13 @@ async function checkFiles(folder, verify) {
         ["A", previous],
         ["B", revised],
       ]) {
-        await p.setInputFiles("#file" + key, path.join(folder, file + ".pdf"));
+        await p.setInputFiles(
+          "#file" + key,
+          path.join(
+            folder,
+            /\.(?:jpe?g|png)$/i.test(file) ? file : file + ".pdf",
+          ),
+        );
         await p.waitForSelector("#setup:not([inert])");
       }
       await p.click("#tab-compare");
@@ -314,37 +320,57 @@ test(
     }),
 );
 
-test(
-  "Fine scan marks in both directions",
-  { skip: !process.env.FINE_PDFS },
-  () =>
-    checkFiles(process.env.FINE_PDFS, async (run) => {
+for (const [nameOfTest, folder, mixed] of [
+  ["Fine scan marks in both directions", process.env.FINE_PDFS, false],
+  ["Mixed rotation and scale in both directions", process.env.MIXED_PDFS, true],
+]) {
+  test(nameOfTest, { skip: !folder }, () =>
+    checkFiles(folder, async (run) => {
       let noiseCount = 0,
         hits = 0;
       // The fixture places the cross relative to the center. For reverse
       // comparisons the marked image is the reference, so include its offset.
-      for (const [name, height, angle] of [
-        ["scan17", 1745, 0.55],
-        ["scan5", 3168, -0.35],
-        ["scan18", 897, 0.7],
-        ["scan7", 2040, -0.48],
-        ["scan8", 1619, 0.42],
-        ["house", 1697, -0.55],
-        ["casa", 1301, 0.36],
+      for (const [name, height, angle, resize] of [
+        ["scan17", 1745, 0.55, 1.009],
+        ["scan5", 3168, -0.35, 0.993],
+        ["scan18", 897, 0.7, 1.012],
+        ["scan7", 2040, -0.48, 0.986],
+        ["scan8", 1619, 0.42, 1.005],
+        ["house", 1697, -0.55, 1.016],
+        ["casa", 1301, 0.36, 0.99],
       ]) {
-        const check = async (a, b) =>
-          (
-            await run(name + a, 1, "standard", name + b, /Page order.*1 paired/)
-          ).filter((f) => f.Region);
+        const check = async (a, b) => {
+          const result = await run(
+            name + a,
+            1,
+            "standard",
+            name + b,
+            /Page order.*1 paired/,
+          );
+          if (mixed) {
+            const settings = result[0].Settings;
+            assert.match(settings, /UNIFORM RESCALE · CHECK DIMENSIONS/);
+            const actual = Number(settings.match(/([0-9.]+)% SCALE/)[1]) / 100;
+            assert.ok(
+              Math.abs(actual - (a === "-25" ? resize : 1 / resize)) < 0.001,
+              name + " scale mismatch",
+            );
+          }
+          return result.filter((f) => f.Region);
+        };
         const noise = await check("-25", "-26");
         noiseCount += noise.length;
         for (const reverse of [false, true]) {
           const angleRad = reverse ? (-1.17 * angle * Math.PI) / 180 : 0;
           const sin = Math.sin(angleRad),
             cos = Math.cos(angleRad);
-          const cx = (1200 + (reverse ? 7 : 0) + 36 * cos - 180 * sin) * 0.625;
+          const factor = mixed && reverse ? resize : 1;
+          const cx =
+            (1200 + (reverse ? 7 : 0) + factor * (36 * cos - 180 * sin)) *
+            0.625;
           const cy =
-            (height / 2 - (reverse ? 5 : 0) + 36 * sin + 180 * cos) * 0.625;
+            (height / 2 - (reverse ? 5 : 0) + factor * (36 * sin + 180 * cos)) *
+            0.625;
           const near = (r) => {
             const x = +r["X px"],
               y = +r["Y px"],
@@ -369,13 +395,253 @@ test(
         }
       }
       console.log(
-        "Fine marks",
+        mixed ? "Mixed scan marks" : "Fine marks",
         noiseCount,
         "false regions and",
         hits,
         "of 14 directional hits",
       );
-      assert.ok(noiseCount <= 8);
+      assert.ok(noiseCount <= (mixed ? 5 : 8));
       assert.equal(hits, 14);
+    }),
+  );
+}
+
+// Coordinates in a 1500 px reference rendering. One target per changed
+// block, not one per digit. A sheet-sized drift warning cannot qualify.
+const distortionTargets = [
+  [
+    "546-001-2",
+    1.009,
+    0.993,
+    [
+      [850, 239],
+      [746, 396],
+      [746, 603],
+    ],
+  ],
+  [
+    "415-001-1",
+    0.995,
+    1.008,
+    [
+      [604, 209],
+      [701, 211],
+    ],
+  ],
+  ["455-112-2", 0.992, 1.006, [[668, 525]]],
+  ["455-114-2", 0.997, 1.009, [[690, 528]]],
+  ["455-118-2", 1.008, 0.997, [[666, 542]]],
+  ["455-124-2", 1.006, 0.993, [[674, 526]]],
+  ["455-130-2", 0.994, 1.007, [[120, 773]]],
+  ["521-002-2", 1.003, 0.992, [[324, 578]]],
+  ["460-475-1", 1.012, 1.001, [[466, 364, 485, 55]]],
+  ["521-610-1", 0.989, 1.004, [[261, 546, 650, 48]]],
+];
+async function verifyDistorted(run) {
+  let warnings = 0,
+    hits = 0;
+  for (const [sheet, sx, sy, targets] of distortionTargets) {
+    const id = "d" + sheet;
+    const compare = async (suffix) => {
+      const rows = await run(
+        id + "-25",
+        1,
+        "standard",
+        id + suffix,
+        /Page order.*1 paired/,
+      );
+      const settings = rows[0].Settings;
+      assert.match(settings, /AFFINE SCAN.*SHEAR.*CHECK DIMENSIONS/);
+      const values = settings.match(/X ([\d.]+)% · Y ([\d.]+)%/);
+      assert.ok(
+        Math.abs(+values[1] / 100 - sx) < 0.001 &&
+          Math.abs(+values[2] / 100 - sy) < 0.001,
+        sheet + " scale mismatch",
+      );
+      return rows.filter((r) => r.Region);
+    };
+    const control = await compare("-26");
+    for (const row of control) {
+      assert.equal(row["Suggested change"], "Scan coverage", sheet);
+      assert.ok(+row["Y px"] < 12 && row["Check alignment"] === "Yes");
+    }
+    warnings += control.length;
+    const actual = await compare("edit-26");
+    for (const [x, y, width = 170, height = 45] of targets) {
+      const matches = (r) =>
+        r["Check alignment"] !== "Yes" &&
+        +r["Width px"] <= width &&
+        +r["Height px"] <= height &&
+        +r["X px"] - 3 <= x &&
+        +r["X px"] + +r["Width px"] + 3 >= x &&
+        +r["Y px"] - 3 <= y &&
+        +r["Y px"] + +r["Height px"] + 3 >= y;
+      assert.ok(
+        !control.some(matches) && actual.some(matches),
+        sheet + " missed " + [x, y],
+      );
+      hits++;
+    }
+  }
+  console.log(
+    warnings,
+    "edge warnings and",
+    hits,
+    "localized revision targets",
+  );
+  assert.ok(warnings <= 7);
+}
+test(
+  "Distorted professional sheets retain real revision targets",
+  { skip: !process.env.DISTORTION_PDFS },
+  () => checkFiles(process.env.DISTORTION_PDFS, verifyDistorted),
+);
+
+async function verifyCallouts(run) {
+  for (const quality of ["standard", "high"]) {
+    const rows = await run("546-001-25", 2, quality, "546-001-26");
+    const ranges = rows.filter(
+      (r) => r["Suggested change"] === "Dimension range",
+    );
+    assert.equal(ranges.length, 3);
+    assert.ok(
+      ranges.every(
+        (r) =>
+          r.Evidence.includes("1/4″") &&
+          r.Evidence.includes("verify unreadable") &&
+          !r.Evidence.includes("ƀ"),
+      ),
+    );
+  }
+  for (const index of ["455-118", "455-124", "455-130"]) {
+    const rows = await run(index + "-25", 2, "standard", index + "-26");
+    const evidence = rows
+      .filter((r) => r["Suggested change"] === "Diameter callout changed")
+      .map((r) => r.Evidence)
+      .join(" ");
+    assert.match(evidence, /0\.52″/);
+    assert.match(evidence, /0\.62″/);
+  }
+}
+test(
+  "Printed range and diameter callouts on additional FDOT sheets",
+  { skip: !process.env.CALLOUT_PDFS },
+  () => checkFiles(process.env.CALLOUT_PDFS, verifyCallouts),
+);
+
+for (const [folder, strong] of [
+  [process.env.WARP_PDFS, false],
+  [process.env.BEND_PDFS, true],
+])
+  test(
+    (strong ? "Strong cylindrical bow" : "Perspective and bowed pages") +
+      " retain both documented notes per bridge detail sheet",
+    { skip: !folder },
+    () =>
+      checkFiles(folder, async (run) => {
+        const notes = {
+          bridge2: [
+            [452, 493],
+            [1116, 508],
+          ],
+          bridge3: [
+            [342, 433],
+            [978, 432],
+          ],
+          bridge4: [
+            [406, 417],
+            [1100, 417],
+          ],
+        };
+        for (const [name, kind] of [
+          ["bridge2", "PERSPECTIVE"],
+          ["bridge3", "PAGE BOW"],
+          ["bridge4", "PERSPECTIVE + PAGE BOW"],
+          ["curb", "PERSPECTIVE"],
+          ["barrier", "PAGE BOW"],
+          ["wall", "PERSPECTIVE + PAGE BOW"],
+          ["board", "PERSPECTIVE"],
+          ["logic", "PAGE BOW"],
+          ["cpu", "PERSPECTIVE + PAGE BOW"],
+        ]) {
+          for (const edited of [false, true]) {
+            const rows = await run(
+              name + "-25",
+              1,
+              "standard",
+              name + (edited ? "edit-26" : "-26"),
+              /Page order.*1 paired/,
+            );
+            assert.ok(
+              rows[0].Settings.includes(
+                (strong ? "STRONG PAGE BOW" : kind) + " · CHECK DIMENSIONS",
+              ),
+              name,
+            );
+            if (!edited)
+              assert.ok(
+                rows.every((row) => !row.Region),
+                name + " control",
+              );
+            else
+              for (const [x, y] of notes[name] || []) {
+                assert.ok(
+                  rows.some(
+                    (r) =>
+                      r["Check alignment"] !== "Yes" &&
+                      +r["Width px"] < 560 &&
+                      +r["Height px"] < 75 &&
+                      +r["X px"] <= x &&
+                      +r["Y px"] <= y &&
+                      +r["X px"] + +r["Width px"] >= x &&
+                      +r["Y px"] + +r["Height px"] >= y,
+                  ),
+                  name + " " + [x, y],
+                );
+              }
+          }
+        }
+      }),
+  );
+test(
+  "Selectable PDF versus a simulated cropped JPEG keeps the edge warning and both notes",
+  { skip: !process.env.BEND_PDFS },
+  () =>
+    checkFiles(process.env.BEND_PDFS, async (run) => {
+      for (const year of [25, 26]) {
+        const rows = await run(
+          "original-2",
+          1,
+          "standard",
+          "mixed-" + year + ".jpg",
+          /Page order.*1 paired/,
+        );
+        assert.ok(rows[0].Settings.includes("STRONG PAGE BOW"));
+        assert.ok(
+          rows.some(
+            (r) => r["Suggested change"] === "Scan coverage" && +r["Y px"] < 15,
+          ),
+        );
+        if (year === 25) assert.equal(rows.length, 1);
+        else
+          for (const [x, y] of [
+            [440, 490],
+            [1116, 508],
+          ]) {
+            assert.ok(
+              rows.some(
+                (r) =>
+                  r["Check alignment"] !== "Yes" &&
+                  +r["Width px"] < 560 &&
+                  +r["Height px"] < 75 &&
+                  +r["X px"] <= x &&
+                  +r["X px"] + +r["Width px"] >= x &&
+                  +r["Y px"] <= y &&
+                  +r["Y px"] + +r["Height px"] >= y,
+              ),
+            );
+          }
+      }
     }),
 );
