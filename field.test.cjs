@@ -309,7 +309,7 @@ test(
         hits,
         "of 7 localized additions",
       );
-      assert.ok(total < 51);
+      assert.ok(total < 18);
       assert.equal(hits, 7);
     }),
 );

@@ -1,4 +1,4 @@
-# Structural and scan checks · 0.4.3
+# Structural and scan checks · 0.4.4
 
 ## Real revisions
 
@@ -19,17 +19,17 @@ Real source sheets were used to generate matched test PDFs with known difference
 
 At Standard with Auto and sensitivity 6, count a hit when an Added ink or Mixed ink box overlaps the expected box at intersection over union ≥ 0.30 and the same control has no such hit. A whole-sheet warning cannot count as a hit. A region on a control counts as a false flag, including warnings. Region size and type vary.
 
-| Original | Rotation | 0.4.2 control flags | 0.4.3 control flags |
-| --- | ---: | ---: | ---: |
-| Notre-Dame du Port · [scan17.jpg](https://upload.wikimedia.org/wikipedia/commons/f/f9/F08.N.-D._du_Port.Grundriss.jpg) | 0.55° | 4 | 0 |
-| Saint-Julien, Avallon · [scan5.jpg](https://upload.wikimedia.org/wikipedia/commons/8/8d/Plan_of_former_Church_of_Saint_Julien_in_Avallon%2C_Yonne_%2811058267876%29.jpg) | -0.35° | 8 | 0 |
-| Cluny · [scan18.jpg](https://upload.wikimedia.org/wikipedia/commons/9/9a/Cluny_Grundriss.jpg) | 0.7° | 1 | 2 |
-| Saint-Martin, Tours · [scan7.jpg](https://upload.wikimedia.org/wikipedia/commons/f/f4/Basilique_de_Saint-Martin_%28de_Tours%29%2C_%C3%A0_la_fin_du_18e_si%C3%A8cle._Plan_d%27ensemble_au_niveau_du_dallage_de_l%27Eglise._Echelle_de_0m.002_pour_m%C3%A8tre_-_btv1b8445454n.jpg) | -0.48° | 7 | 16 |
-| Bercy · [scan8.jpg](https://upload.wikimedia.org/wikipedia/commons/0/06/Eglise_ex%C3%A9cut%C3%A9e_%C3%A0_Bercy_%28Seine%29_-_M._Chatillon_archit.e_%3B_Thierry%2C_sc._-_btv1b84448821.jpg) | 0.42° | 1 | 14 |
-| Casa Guerrero, paired details · [casa.pdf](https://raw.githubusercontent.com/rbrenes2005/casa-guerrero-residential-construction-drawings/1657e339a7fb2f86b89db14b470cdf2810d580b7/CASA_GUERRERO_RAFAEL_BRENES.pdf) | 0.36° | 20 | 0 |
-| AutoCAD residential plan · [house.pdf](https://raw.githubusercontent.com/marelaa/Architectural-plan-of-a-house/f11aa1a5c9e1ae80f510e708ab6ecc1991a3fee7/Design.pdf) | -0.55° | 10 | 5 |
+| Original | Rotation | 0.4.2 control flags | 0.4.3 control flags | 0.4.4 control flags |
+| --- | ---: | ---: | ---: | ---: |
+| Notre-Dame du Port · [scan17.jpg](https://upload.wikimedia.org/wikipedia/commons/f/f9/F08.N.-D._du_Port.Grundriss.jpg) | 0.55° | 4 | 0 | 0 |
+| Saint-Julien, Avallon · [scan5.jpg](https://upload.wikimedia.org/wikipedia/commons/8/8d/Plan_of_former_Church_of_Saint_Julien_in_Avallon%2C_Yonne_%2811058267876%29.jpg) | -0.35° | 8 | 0 | 0 |
+| Cluny · [scan18.jpg](https://upload.wikimedia.org/wikipedia/commons/9/9a/Cluny_Grundriss.jpg) | 0.7° | 1 | 2 | 1 |
+| Saint-Martin, Tours · [scan7.jpg](https://upload.wikimedia.org/wikipedia/commons/f/f4/Basilique_de_Saint-Martin_%28de_Tours%29%2C_%C3%A0_la_fin_du_18e_si%C3%A8cle._Plan_d%27ensemble_au_niveau_du_dallage_de_l%27Eglise._Echelle_de_0m.002_pour_m%C3%A8tre_-_btv1b8445454n.jpg) | -0.48° | 7 | 16 | 2 |
+| Bercy · [scan8.jpg](https://upload.wikimedia.org/wikipedia/commons/0/06/Eglise_ex%C3%A9cut%C3%A9e_%C3%A0_Bercy_%28Seine%29_-_M._Chatillon_archit.e_%3B_Thierry%2C_sc._-_btv1b84448821.jpg) | 0.42° | 1 | 14 | 6 |
+| Casa Guerrero, paired details · [casa.pdf](https://raw.githubusercontent.com/rbrenes2005/casa-guerrero-residential-construction-drawings/1657e339a7fb2f86b89db14b470cdf2810d580b7/CASA_GUERRERO_RAFAEL_BRENES.pdf) | 0.36° | 20 | 0 | 0 |
+| AutoCAD residential plan · [house.pdf](https://raw.githubusercontent.com/marelaa/Architectural-plan-of-a-house/f11aa1a5c9e1ae80f510e708ab6ecc1991a3fee7/Design.pdf) | -0.55° | 10 | 5 | 0 |
 
-Version 0.4.2 localized 1 of 7 inserted marks and returned 51 false flags. Version 0.4.3 localized 7 of 7 and returned 37 false flags. The two aged-paper plans still generate noise, especially where fine lines cross shading. Always inspect the original sheets. Try sensitivity 8 to check faint detail, or Page alignment for a second pass without automatic correction.
+Version 0.4.2 localized 1 of 7 inserted marks and returned 51 false flags. Version 0.4.3 localized 7 of 7 and returned 37 false flags. Version 0.4.4 localized 7 of 7 and returned 9 false flags. These are development controls with a single type of inserted mark. They do not measure recall for arbitrary drawing changes. The two aged-paper plans still generate noise, especially where fine lines cross shading. Always inspect the original sheets. Try sensitivity 8 to check faint detail, or Page alignment for a second pass without automatic correction.
 
 ## Reproduce
 

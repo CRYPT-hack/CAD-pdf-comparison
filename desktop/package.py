@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "redline-review"
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 LAUNCH = """#!/bin/sh
 set -eu
 cd "$(dirname "$0")"

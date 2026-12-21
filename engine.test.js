@@ -441,3 +441,34 @@ test("scan correction preserves strong strokes, unsupported weak ink and sensiti
     [0, 1, 1],
   );
 });
+
+test("double-resolution evidence must support every candidate pixel on both scans", () => {
+  const { corroboratedStroke } = require("./engine.js");
+  const w = 20,
+    h = 20,
+    i = 8 * w + 8,
+    j = 16 * w * 2 + 16;
+  const a = new Uint8Array(4 * w * h).fill(255),
+    b = a.slice();
+  const diff = { all: new Uint8Array(w * h), oldOnly: new Uint8Array(w * h) };
+  const box = { x: 8, y: 8, w: 3, h: 1, pixels: 1 };
+  const check = (patch = {}) =>
+    corroboratedStroke({ ...box, ...patch }, diff, w, h, a, b, 216);
+  diff.all[i] = 1;
+  a[j] = 80;
+  assert.equal(check(), false);
+  diff.oldOnly[i] = 1;
+  assert.equal(check(), false);
+  b[j + 1] = 180;
+  assert.equal(check(), false);
+  b[j + 1] = 95;
+  assert.equal(check(), true);
+  assert.equal(check({ drift: true }), false);
+  assert.equal(check({ pixels: 129 }), false);
+  assert.equal(check({ x: 12 }), false);
+  diff.all[i + 2] = 1;
+  b[j + 4] = 0;
+  assert.equal(check(), false);
+  diff.all[0] = 1;
+  assert.equal(check({ x: 0, y: 0 }), false);
+});

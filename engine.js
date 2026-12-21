@@ -266,6 +266,46 @@ function reconcileScanEdges(diff, grayA, grayB, w, h, sensitivity, paperCut) {
   }
   return count;
 }
+// A dark fragment can disappear at a sampling boundary. Remove a candidate
+// only if the same stroke is visible on both original pages at 2x. Check
+// every flagged pixel and preserve the entire box on any disagreement.
+function corroboratedStroke(box, diff, w, h, a, b, threshold) {
+  if (box.drift || box.pixels > 128 || box.w * box.h > 12000) return false;
+  const stride = 2 * w;
+  if (a.length !== 4 * w * h || b.length !== a.length) return false;
+  let seen = 0;
+  for (let y = box.y; y < box.y + box.h; y++)
+    for (let x = box.x; x < box.x + box.w; x++) {
+      const i = y * w + x;
+      if (!diff.all[i]) continue;
+      if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) return false;
+      const src = diff.oldOnly[i] ? a : b,
+        other = diff.oldOnly[i] ? b : a;
+      let minA = 255,
+        minB = 255,
+        maxA = 0,
+        maxB = 0;
+      for (let v = -2; v <= 3; v++)
+        for (let u = -2; u <= 3; u++) {
+          const j = (2 * y + v) * stride + 2 * x + u;
+          if (v >= -1 && v <= 2 && u >= -1 && u <= 2)
+            minA = Math.min(minA, src[j]);
+          minB = Math.min(minB, other[j]);
+          maxA = Math.max(maxA, src[j]);
+          maxB = Math.max(maxB, other[j]);
+        }
+      if (
+        minA > threshold ||
+        minB > threshold + 10 ||
+        maxA - minA < 18 ||
+        maxB - minB < 18 ||
+        minB - minA > 45
+      )
+        return false;
+      seen++;
+    }
+  return seen > 0;
+}
 function compareInk(
   a,
   b,
@@ -683,6 +723,7 @@ if (typeof module !== "undefined")
     changesFromMask,
     compareInk,
     scanAlignment,
+    corroboratedStroke,
     scanPaperCut,
     reconcileScanEdges,
     longLineMask,

@@ -998,6 +998,58 @@
     }
   }
 
+  async function verifyScanRegions(
+    boxes,
+    comparison,
+    w,
+    h,
+    ra,
+    rb,
+    matrix,
+    options,
+  ) {
+    if (
+      !matrix.angle ||
+      options.roi ||
+      options.ignoreMarkup ||
+      options.sensitivity >= 8 ||
+      state.quality !== "standard" ||
+      !boxes.length ||
+      boxes.length > 100 ||
+      w * h * 4 > MAX_PIXELS
+    )
+      return boxes;
+    const fine = async (source, m) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 2 * w;
+      canvas.height = 2 * h;
+      try {
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        await source.page.render({
+          canvasContext: ctx,
+          viewport: drawingViewport(source.page, source.scale * 2),
+          transform: [m.a, m.b, m.c, m.d, m.e * 2, m.f * 2],
+          background: "white",
+        }).promise;
+        return gray(pixels(canvas), 2 * w, 2 * h, false);
+      } finally {
+        canvas.width = canvas.height = 0;
+      }
+    };
+    let a, b;
+    try {
+      a = await fine(ra, ident());
+      b = await fine(rb, inverse(matrix));
+    } catch {
+      return boxes;
+    }
+    const cut = matrix.paperCut ?? 186 + 5 * options.sensitivity;
+    const keep = boxes.filter(
+      (box) => !corroboratedStroke(box, comparison, w, h, a, b, cut),
+    );
+    matrix.matchedStrokes = boxes.length - keep.length;
+    return keep;
+  }
   async function analysePair(ra, rb, options, before, rawB) {
     const w = Math.max(ra.canvas.width, rb.canvas.width),
       h = Math.max(ra.canvas.height, rb.canvas.height),
@@ -1076,8 +1128,18 @@
         paperCut,
       );
     }
+    const regions = flagDrift(changesFromMask(comparison.all, w, h), w, h);
     const changes = classifyRegions({
-      boxes: flagDrift(changesFromMask(comparison.all, w, h), w, h),
+      boxes: await verifyScanRegions(
+        regions,
+        comparison,
+        w,
+        h,
+        ra,
+        rb,
+        matrix,
+        options,
+      ),
       before,
       after,
       a: maskA,
@@ -1124,6 +1186,9 @@
       "% SCALE" +
       (m.angle ? " · SCAN SKEW " + m.angle.toFixed(2) + "°" : "") +
       (m.paperCut ? " · TINTED PAPER" : "") +
+      (m.matchedStrokes
+        ? " · " + m.matchedStrokes + " STROKES MATCHED AT 2×"
+        : "") +
       (m.softEdges ? " · " + m.softEdges + " SOFT EDGE PX" : "")
     );
   }
